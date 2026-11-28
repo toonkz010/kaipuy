@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#176b45"><title>สินเชื่อปุ๋ย</title>
+<link rel="manifest" href="./manifest.webmanifest">
+<link rel="stylesheet" href="./style.css">
+</head>
+<body>
+<div id="login" class="login-wrap">
+  <div class="login-card">
+    <div class="brand-mark">🌾</div><h1>สินเชื่อปุ๋ย</h1><p class="muted">ระบบจัดการลูกค้าและสินเชื่อร้านค้า</p>
+    <label>อีเมล<input id="loginEmail" type="email" autocomplete="username" placeholder="อีเมลผู้ใช้งาน"></label>
+    <label>รหัสผ่าน<input id="loginPassword" type="password" autocomplete="current-password" placeholder="รหัสผ่าน"></label>
+    <button id="loginBtn" class="primary full">เข้าสู่ระบบ</button>
+    <p id="loginMsg" class="msg"></p>
+    <small>ต้องตั้งค่า Supabase Free ก่อนใช้งานจริง ดูคู่มือใน README</small>
+  </div>
+</div>
+<div id="app" class="app hidden">
+  <header class="topbar"><button id="menuBtn" class="icon-btn" aria-label="เมนู">☰</button><div><b>🌾 สินเชื่อปุ๋ย</b><small id="userLabel"></small></div><button id="logoutBtn" class="ghost">ออกจากระบบ</button></header>
+  <nav id="nav" class="nav">
+    <button data-page="dashboard" class="active">ภาพรวม</button><button data-page="customers">ลูกค้า</button><button data-page="loans">สินเชื่อ</button><button data-page="payments">รับชำระ</button><button data-page="records">ประวัติ</button><button data-page="settings">ตั้งค่า</button>
+  </nav>
+  <main>
+    <section id="page-dashboard" class="page">
+      <div class="page-head"><div><h2>ภาพรวมร้าน</h2><p class="muted">สรุปสถานะสินเชื่อทั้งหมด</p></div><button class="primary" data-go="loans">＋ ทำรายการใหม่</button></div>
+      <div class="stats"><article><span>ยอดสินเชื่อ</span><strong id="statLoans">฿0</strong></article><article><span>รับชำระแล้ว</span><strong id="statPaid">฿0</strong></article><article><span>ยอดคงเหลือ</span><strong id="statDue">฿0</strong></article><article><span>จำนวนสัญญา</span><strong id="statCount">0</strong></article></div>
+      <div class="panel"><h3>รายการล่าสุด</h3><div id="recentList" class="table-wrap">ยังไม่มีรายการ</div></div>
+    </section>
+    <section id="page-customers" class="page hidden">
+      <div class="page-head"><div><h2>ลูกค้า</h2><p class="muted">จัดเก็บข้อมูลลูกค้าและเอกสารประกอบ</p></div><button id="newCustomerBtn" class="primary">＋ เพิ่มลูกค้า</button></div>
+      <input id="customerSearch" class="search" placeholder="ค้นหาชื่อหรือเลขบัตรประชาชน">
+      <div id="customerList" class="panel">กำลังโหลด...</div>
+      <div id="customerForm" class="panel hidden">
+        <h3 id="customerFormTitle">เพิ่มลูกค้า</h3><input id="customerId" type="hidden">
+        <div class="form-grid">
+          <label>เลขบัตรประชาชน 13 หลัก (ไม่บังคับ)<input id="citizenId" inputmode="numeric" maxlength="13" placeholder="กรอกเลข 13 หลัก"></label>
+          <label>ชื่อ-นามสกุล<input id="customerName" placeholder="ชื่อและนามสกุล"></label>
+          <label>เบอร์โทรศัพท์<input id="customerPhone" inputmode="tel" placeholder="เบอร์โทร"></label>
+          <label class="wide">ที่อยู่<textarea id="customerAddress" rows="2" placeholder="บ้านเลขที่ หมู่ ตำบล อำเภอ จังหวัด"></textarea></label>
+          <label>รูปบัตรประชาชน<input id="idCardPhoto" type="file" accept="image/*" capture="environment"></label>
+          <label>รูปเพิ่มเติม (ถ้ามี)<input id="customerExtraPhoto" type="file" accept="image/*" capture="environment"></label>
+        </div>
+        <div class="actions"><button id="saveCustomerBtn" class="primary">บันทึกลูกค้า</button><button class="secondary" data-cancel="customerForm">ยกเลิก</button></div><p id="customerMsg" class="msg"></p>
+        <small class="warning">ข้อมูลบัตรประชาชนเป็นข้อมูลส่วนบุคคล ควรเก็บเท่าที่จำเป็น แจ้งวัตถุประสงค์และขอความยินยอม จำกัดสิทธิ์ผู้เข้าถึง</small>
+      </div>
+    </section>
+    <section id="page-loans" class="page hidden">
+      <div class="page-head"><div><h2>ทำรายการสินเชื่อ</h2><p class="muted">สร้างสัญญาใหม่โดยไม่คิดดอกเบี้ย</p></div></div>
+      <div class="panel">
+        <div class="form-grid">
+          <label class="wide">เลือกลูกค้า<select id="loanCustomer"><option value="">เลือกลูกค้า</option></select></label>
+          <label>วันที่ทำรายการ<input id="loanDate" type="date"></label>
+          <label>กำหนดชำระ<select id="repayType"><option value="harvest">หลังเก็บเกี่ยว</option><option value="monthly">รายเดือน</option><option value="custom">กำหนดวันเอง</option><option value="full">ชำระเต็มจำนวนทันที</option></select></label>
+          <label id="dueDateWrap" class="hidden">วันครบกำหนด<input id="dueDate" type="date"></label>
+          <label>หมายเหตุ<input id="loanNote" placeholder="เช่น แปลงนา/ฤดูกาล (ถ้ามี)"></label>
+        </div>
+        <h3>รายการปุ๋ย</h3><div id="productRows"></div>
+        <button id="addProductRow" class="secondary">＋ เพิ่มสูตรปุ๋ย</button>
+        <div class="total-line"><span>ยอดรวมสินเชื่อ</span><strong id="loanTotal">฿0.00</strong></div>
+        <label>รูปถ่ายตอนรับปุ๋ย<input id="deliveryPhoto" type="file" accept="image/*" capture="environment"></label>
+        <label class="check"><input id="consentCheck" type="checkbox"> ยืนยันว่าได้แจ้งรายละเอียดและได้รับความยินยอมในการบันทึกข้อมูลแล้ว</label>
+        <div class="actions"><button id="saveLoanBtn" class="primary">บันทึกและสร้างเอกสาร</button></div><p id="loanMsg" class="msg"></p>
+      </div>
+    </section>
+    <section id="page-payments" class="page hidden">
+      <div class="page-head"><div><h2>รับชำระเงิน</h2><p class="muted">บันทึกการจ่ายเต็มหรือจ่ายบางส่วน</p></div></div>
+      <div class="panel">
+        <label>เลือกสัญญาที่ยังค้าง<select id="paymentLoan"><option value="">เลือกสัญญา</option></select></label>
+        <div id="paymentBalance" class="balance">เลือกสัญญาเพื่อดูยอดคงเหลือ</div>
+        <div class="form-grid"><label>วันที่รับเงิน<input id="paymentDate" type="date"></label><label>จำนวนเงินที่รับ (บาท)<input id="paymentAmount" type="number" min="0.01" step="0.01" placeholder="0.00"></label><label>ช่องทาง<select id="paymentMethod"><option>เงินสด</option><option>โอนเงิน</option><option>อื่น ๆ</option></select></label><label>หมายเหตุ<input id="paymentNote" placeholder="หมายเหตุ (ถ้ามี)"></label></div>
+        <button id="savePaymentBtn" class="primary">บันทึกการรับชำระ</button><p id="paymentMsg" class="msg"></p>
+      </div>
+    </section>
+    <section id="page-records" class="page hidden">
+      <div class="page-head"><div><h2>ประวัติสินเชื่อ</h2><p class="muted">ค้นหา ดูรายละเอียด และพิมพ์เอกสาร</p></div></div>
+      <input id="recordSearch" class="search" placeholder="ค้นหาชื่อลูกค้าหรือเลขที่สัญญา">
+      <div id="recordList" class="panel">กำลังโหลด...</div>
+    </section>
+    <section id="page-settings" class="page hidden">
+      <div class="page-head"><div><h2>ตั้งค่า</h2><p class="muted">ข้อมูลร้านและการจัดการผู้ใช้งาน</p></div></div>
+      <div class="panel">
+        <h3>ข้อมูลร้านบนเอกสาร</h3><label>ชื่อร้าน<input id="shopName" placeholder="ชื่อร้าน"></label><label>ที่อยู่ร้าน<textarea id="shopAddress" rows="2"></textarea></label><label>เบอร์โทรร้าน<input id="shopPhone"></label><button id="saveShopBtn" class="primary">บันทึกข้อมูลร้าน</button>
+        <hr><h3>ผู้ใช้งาน</h3><p class="muted">เพิ่มบัญชีพนักงานผ่าน Supabase Authentication แล้วเพิ่มโปรไฟล์ในตาราง profiles โดยกำหนด role เป็น admin หรือ staff ตามคู่มือ README</p><p id="roleInfo" class="msg"></p>
+      </div>
+    </section>
+  </main>
+</div>
+<div id="toast" class="toast"></div>
+<script type="module" src="./app.js"></script>
+</body></html>
