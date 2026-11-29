@@ -1,0 +1,1919 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>ระบบสินเชื่อปุ๋ยเกษตร</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Prompt:wght@300;400;500;600;700&family=Sarabun:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+
+  <!-- OCR (ทำงานในเครื่อง ไม่ส่งรูปบัตรไปที่ไหน) -->
+  <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
+  <!-- Firebase (ฐานข้อมูลฟรี: Spark plan) -->
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Prompt', 'sans-serif'],
+            contract: ['Sarabun', 'sans-serif'],
+          }
+        }
+      }
+    }
+  </script>
+
+  <style>
+    @media print {
+      body * { visibility: hidden !important; }
+      #printArea, #printArea * { visibility: visible !important; }
+      #printArea {
+        position: absolute; left: 0; top: 0; width: 100%;
+        margin: 0; padding: 10mm 15mm; background: white; color: black;
+      }
+      .no-print { display: none !important; }
+      @page { size: A4 portrait; margin: 8mm; }
+    }
+    input, select, textarea, button { touch-action: manipulation; }
+    .ocr-filled { background-color: #fffbeb !important; border-color: #f59e0b !important; }
+  </style>
+</head>
+<body class="bg-slate-100 text-slate-800 font-sans min-h-screen pb-24">
+
+  <!-- Header Bar -->
+  <header class="bg-emerald-700 text-white shadow-md sticky top-0 z-30">
+    <div class="max-w-xl mx-auto px-4 py-3 flex items-center justify-between">
+      <div class="flex items-center space-x-2.5">
+        <div class="w-10 h-10 rounded-xl bg-white/20 backdrop-blur flex items-center justify-center text-xl shadow-inner">
+          <i class="fa-solid fa-wheat-awn text-emerald-200"></i>
+        </div>
+        <div>
+          <h1 class="text-base font-bold leading-tight">ระบบสินเชื่อปุ๋ยเกษตร</h1>
+          <p class="text-xs text-emerald-100" id="shopNameDisplay">ร้านเกษตรพัฒนาพาณิชย์</p>
+        </div>
+      </div>
+      <div class="flex items-center gap-1.5">
+        <button type="button" id="cloudPill" onclick="openSettings()" class="text-[10px] px-2 py-1 rounded-full bg-slate-500/60 flex items-center gap-1">
+          <i id="cloudIcon" class="fa-solid fa-cloud"></i><span id="cloudText">ออฟไลน์</span>
+        </button>
+        <button type="button" onclick="openSettings()" class="text-xs bg-emerald-800/80 hover:bg-emerald-800 px-2.5 py-1.5 rounded-lg border border-emerald-400/30 flex items-center gap-1">
+          <i class="fa-solid fa-gear"></i>
+          <span>ตั้งค่า</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Notification Toast -->
+  <div id="toast" class="fixed top-16 left-1/2 transform -translate-x-1/2 bg-slate-900 text-white px-4 py-2.5 rounded-full text-xs shadow-xl z-[60] transition-opacity duration-300 opacity-0 pointer-events-none flex items-center gap-2">
+    <i id="toastIcon" class="fa-solid fa-circle-check text-emerald-400"></i>
+    <span id="toastMsg">บันทึกเรียบร้อย</span>
+  </div>
+
+  <main class="max-w-xl mx-auto p-4 space-y-4">
+
+    <!-- TAB 1: แบบฟอร์มทำสัญญา -->
+    <div id="tabForm" class="space-y-4">
+      <!-- 1. ข้อมูลลูกค้า -->
+      <div class="bg-white rounded-2xl p-4 shadow-sm border border-slate-200 space-y-3">
+        <div class="flex items-center justify-between border-b pb-2">
+          <span class="font-bold text-slate-800 text-sm flex items-center gap-1.5">
+            <i class="fa-solid fa-id-card text-emerald-600"></i> 1. ข้อมูลผู้ซื้อ (ลูกค้า)
+          </span>
+          <span class="text-[11px] text-slate-400">* จำเป็นต้องกรอก</span>
+        </div>
+
+        <div>
+          <label class="block text-xs font-semibold text-slate-600 mb-1">เลขบัตรประชาชน 13 หลัก *</label>
+          <div class="relative">
+            <input type="tel" id="citizenId" maxlength="17" placeholder="x-xxxx-xxxxx-xx-x"
+              oninput="onCitizenIdInput(this)"
+              class="w-full px-3 py-2.5 text-base tracking-wider font-mono border rounded-xl border-slate-300 focus:outline-none focus:ring-2 focus:ring-emerald-500 bg-slate-50">
+            <span id="existingCustomerTag" class="hidden absolute right-2.5 top-2.5 bg-blue-100 text-blue-700 text-[10px] px-2 py-0.5 rounded-full font-sans font-semibold">
+              ลูกค้าเดิม
+            </span>
+          </div>
+          <p id="cidHint" class="text-[11px] mt-1 min-h-[1rem]"></p>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs font-semibold text-slate-600 mb-1">ชื่อ-นามสกุล *</label>
+            <input type="text" id="customerName" placeholder="นาย/นาง/นางสาว สมชาย มั่นคง"
+              class="w-full px-3 py-2.5 text-sm border rounded-xl border-slate-300 focus:outline-none focus:ring-2 focus:ring-emerald-500 bg-slate-50">
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-600 mb-1">เบอร์โทรศัพท์</label>
+            <input type="tel" id="customerPhone" placeholder="08x-xxx-xxxx"
+              class="w-full px-3 py-2.5 text-sm border rounded-xl border-slate-300 focus:outline-none focus:ring-2 focus:ring-emerald-500 bg-slate-50">
+          </div>
+        </div>
+
+        <div>
+          <label class="block text-xs font-semibold text-slate-600 mb-1">ที่อยู่ / พื้นที่ทำกิน</label>
+          <input type="text" id="customerAddress" placeholder="บ้านเลขที่ หมู่ที่ ตำบล อำเภอ จังหวัด"
+            class="w-full px-3 py-2 text-sm border rounded-xl border-slate-300 focus:outline-none focus:ring-2 focus:ring-emerald-500 bg-slate-50">
+        </div>
+      </div>
+
+      <!-- 2. ถ่ายรูปบัตร และ รูปรับของ -->
+      <div class="bg-white rounded-2xl p-4 shadow-sm border border-slate-200 space-y-3">
+        <span class="font-bold text-slate-800 text-sm flex items-center gap-1.5 border-b pb-2">
+          <i class="fa-solid fa-camera text-emerald-600"></i> 2. ถ่ายรูปหลักฐาน (2 รูป)
+        </span>
+
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-[11px] font-semibold text-slate-600 mb-1 text-center">รูปบัตรประชาชน</label>
+            <div onclick="triggerPhoto('card')" class="relative border-2 border-dashed border-emerald-300 bg-emerald-50/50 hover:bg-emerald-50 rounded-2xl h-32 flex flex-col items-center justify-center cursor-pointer overflow-hidden transition">
+              <div id="cardPhotoPlaceholder" class="flex flex-col items-center text-emerald-700 space-y-1">
+                <i class="fa-solid fa-camera text-2xl"></i>
+                <span class="text-xs font-bold">ถ่ายรูปบัตร</span>
+              </div>
+              <img id="cardImagePreview" class="w-full h-full object-cover hidden" alt="รูปบัตร">
+              <span id="cardBadge" class="hidden absolute bottom-1 right-1 bg-black/60 text-white text-[9px] px-1.5 py-0.5 rounded">แตะเปลี่ยน</span>
+            </div>
+            <button type="button" onclick="document.getElementById('cardGalleryInput').click()" class="w-full text-[11px] text-slate-500 underline mt-1">เลือกจากคลังภาพ</button>
+            <input type="file" id="cardPhotoInput" accept="image/*" capture="environment" class="hidden" onchange="handleImage(event, 'card')">
+            <input type="file" id="cardGalleryInput" accept="image/*" class="hidden" onchange="handleImage(event, 'card')">
+          </div>
+
+          <div>
+            <label class="block text-[11px] font-semibold text-slate-600 mb-1 text-center">รูปตอนมารับปุ๋ย</label>
+            <div onclick="triggerPhoto('pickup')" class="relative border-2 border-dashed border-emerald-300 bg-emerald-50/50 hover:bg-emerald-50 rounded-2xl h-32 flex flex-col items-center justify-center cursor-pointer overflow-hidden transition">
+              <div id="pickupPhotoPlaceholder" class="flex flex-col items-center text-emerald-700 space-y-1">
+                <i class="fa-solid fa-truck-ramp-box text-2xl"></i>
+                <span class="text-xs font-bold">ถ่ายตอนรับของ</span>
+              </div>
+              <img id="pickupImagePreview" class="w-full h-full object-cover hidden" alt="รูปรับปุ๋ย">
+              <span id="pickupBadge" class="hidden absolute bottom-1 right-1 bg-black/60 text-white text-[9px] px-1.5 py-0.5 rounded">แตะเปลี่ยน</span>
+            </div>
+            <button type="button" onclick="document.getElementById('pickupGalleryInput').click()" class="w-full text-[11px] text-slate-500 underline mt-1">เลือกจากคลังภาพ</button>
+            <input type="file" id="pickupPhotoInput" accept="image/*" capture="environment" class="hidden" onchange="handleImage(event, 'pickup')">
+            <input type="file" id="pickupGalleryInput" accept="image/*" class="hidden" onchange="handleImage(event, 'pickup')">
+          </div>
+        </div>
+
+        <div id="ocrPanel" class="hidden space-y-2 pt-1">
+          <button type="button" id="ocrBtn" onclick="runCardOcr()"
+            class="w-full py-2.5 bg-blue-600 hover:bg-blue-700 active:scale-[0.99] disabled:opacity-60 text-white font-bold rounded-xl shadow flex items-center justify-center gap-2 text-sm">
+            <i class="fa-solid fa-wand-magic-sparkles"></i>
+            <span>อ่านข้อมูลจากบัตร (OCR) แล้วกรอกให้อัตโนมัติ</span>
+          </button>
+          <div id="ocrProgressWrap" class="hidden">
+            <div id="ocrStatus" class="text-[11px] text-slate-600 mb-1">กำลังเตรียม...</div>
+            <div class="h-2 bg-slate-200 rounded-full overflow-hidden"><div id="ocrBar" class="h-2 bg-blue-500 rounded-full" style="width:0%"></div></div>
+          </div>
+          <p id="ocrResultMsg" class="text-[11px] leading-relaxed"></p>
+          <p class="text-[10px] text-slate-400">เคล็ดลับ: วางบัตรบนพื้นเรียบ แสงสว่างไม่สะท้อน ถ่ายให้เห็นบัตรเต็มและตรง ช่องที่ขึ้นสีเหลืองคือค่าที่ OCR อ่านมา ให้ตรวจทานก่อนบันทึก</p>
+        </div>
+      </div>
+
+      <!-- 3. รายการปุ๋ย -->
+      <div class="bg-white rounded-2xl p-4 shadow-sm border border-slate-200 space-y-3">
+        <div class="flex items-center justify-between border-b pb-2">
+          <span class="font-bold text-slate-800 text-sm flex items-center gap-1.5">
+            <i class="fa-solid fa-cubes-stacked text-emerald-600"></i> 3. รายการปุ๋ยที่เบิก
+          </span>
+          <button type="button" onclick="addFertilizerRow()" class="text-xs bg-emerald-50 hover:bg-emerald-100 text-emerald-700 px-2.5 py-1 rounded-lg font-medium flex items-center gap-1 border border-emerald-200">
+            <i class="fa-solid fa-plus"></i> เพิ่มรายการ
+          </button>
+        </div>
+
+        <div id="fertilizerItemsList" class="space-y-3"></div>
+
+        <div class="bg-emerald-800 text-white p-3.5 rounded-xl flex items-center justify-between shadow-inner mt-2">
+          <div>
+            <span class="text-[11px] text-emerald-200 block">รวมกระสอบ</span>
+            <span id="totalBagsDisplay" class="text-base font-bold text-emerald-100">0 กระสอบ</span>
+          </div>
+          <div class="text-right">
+            <span class="text-[11px] text-emerald-200 block">ยอดรวมทั้งสิ้น</span>
+            <span id="grandTotalDisplay" class="text-2xl font-black text-white tracking-tight">฿ 0</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- 4. กำหนดชำระ -->
+      <div class="bg-white rounded-2xl p-4 shadow-sm border border-slate-200 space-y-3">
+        <span class="font-bold text-slate-800 text-sm flex items-center gap-1.5 border-b pb-2">
+          <i class="fa-solid fa-calendar-check text-emerald-600"></i> 4. กำหนดชำระเงิน
+        </span>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs font-semibold text-slate-600 mb-1">กำหนดชำระภายในวันที่ *</label>
+            <input type="date" id="dueDate" class="w-full px-3 py-2 text-sm border rounded-xl border-slate-300 focus:outline-none focus:ring-2 focus:ring-emerald-500 bg-slate-50">
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-600 mb-1">หรือเลือกตามฤดูเก็บเกี่ยว</label>
+            <select onchange="selectSeason(this.value)" class="w-full px-3 py-2 text-sm border rounded-xl border-slate-300 focus:outline-none focus:ring-2 focus:ring-emerald-500 bg-slate-50">
+              <option value="">-- เลือกตามรอบผลผลิต --</option>
+              <option value="ข้าวนาปี (พ.ย. - ธ.ค.)">ข้าวนาปี (พ.ย. - ธ.ค.)</option>
+              <option value="ข้าวนาปรัง (เม.ย. - พ.ค.)">ข้าวนาปรัง (เม.ย. - พ.ค.)</option>
+              <option value="ตัดอ้อย (ม.ค. - มี.ค.)">ตัดอ้อยโรงงาน (ม.ค. - มี.ค.)</option>
+              <option value="มันสำปะหลัง">เก็บเกี่ยวมันสำปะหลัง</option>
+            </select>
+          </div>
+        </div>
+
+        <div>
+          <label class="block text-xs font-semibold text-slate-600 mb-1">หมายเหตุในสัญญา</label>
+          <input type="text" id="contractNotes" placeholder="เช่น จ่ายทันทีหลังได้รับเงินค่าข้าว"
+            class="w-full px-3 py-2 text-sm border rounded-xl border-slate-300 focus:outline-none focus:ring-2 focus:ring-emerald-500 bg-slate-50">
+        </div>
+      </div>
+
+      <!-- ปุ่มบันทึกและสั่งพิมพ์ -->
+      <div class="space-y-2 pt-2 pb-6">
+        <button type="button" onclick="saveAndPrintContract(true)"
+          class="w-full py-3.5 bg-emerald-600 hover:bg-emerald-700 active:scale-[0.99] text-white font-bold rounded-2xl shadow-lg shadow-emerald-600/30 flex items-center justify-center gap-2 text-base">
+          <i class="fa-solid fa-print text-lg"></i>
+          <span>บันทึกและพิมพ์สัญญา (A4)</span>
+        </button>
+        <button type="button" onclick="saveAndPrintContract(false)"
+          class="w-full py-2.5 bg-white hover:bg-slate-50 text-slate-700 font-semibold rounded-2xl border border-slate-300 flex items-center justify-center gap-2 text-xs">
+          <i class="fa-solid fa-floppy-disk text-slate-400"></i>
+          <span>บันทึกเก็บไว้ก่อน (ยังไม่พิมพ์)</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- TAB 2: แดชบอร์ดสรุปยอด -->
+    <div id="tabDashboard" class="hidden space-y-4">
+      <div class="grid grid-cols-2 gap-3">
+        <div onclick="openContractFilterModal('PENDING')" class="bg-gradient-to-br from-amber-500 to-amber-600 text-white p-3.5 rounded-2xl shadow-sm cursor-pointer active:scale-[0.98] transition hover:brightness-105 group">
+          <div class="flex items-center justify-between">
+            <span class="text-xs text-amber-100 font-medium block">ยอดลูกหนี้ค้างชำระ</span>
+            <i class="fa-solid fa-chevron-right text-xs text-amber-200 group-hover:translate-x-0.5 transition"></i>
+          </div>
+          <span id="dashPendingAmount" class="text-xl font-black block mt-0.5">฿ 0</span>
+          <span id="dashPendingCount" class="text-[11px] text-amber-100">0 สัญญาค้าง</span>
+        </div>
+
+        <div onclick="openContractFilterModal('ALL')" class="bg-gradient-to-br from-emerald-600 to-teal-700 text-white p-3.5 rounded-2xl shadow-sm cursor-pointer active:scale-[0.98] transition hover:brightness-105 group">
+          <div class="flex items-center justify-between">
+            <span class="text-xs text-emerald-100 font-medium block">สินเชื่อปล่อยรวม</span>
+            <i class="fa-solid fa-chevron-right text-xs text-emerald-200 group-hover:translate-x-0.5 transition"></i>
+          </div>
+          <span id="dashTotalAmount" class="text-xl font-black block mt-0.5">฿ 0</span>
+          <span id="dashTotalBags" class="text-[11px] text-emerald-100">0 กระสอบ</span>
+        </div>
+
+        <div onclick="openContractFilterModal('PAID')" class="bg-white p-3.5 rounded-2xl border border-slate-200 shadow-sm cursor-pointer active:scale-[0.98] transition hover:border-emerald-400 group">
+          <div class="flex items-center justify-between">
+            <div class="flex items-center gap-1.5 text-xs font-semibold text-slate-500">
+              <i class="fa-solid fa-circle-check text-emerald-500"></i> ชำระครบแล้ว
+            </div>
+            <i class="fa-solid fa-chevron-right text-xs text-slate-300 group-hover:translate-x-0.5 transition"></i>
+          </div>
+          <span id="dashPaidAmount" class="text-lg font-bold text-slate-800 block mt-1">฿ 0</span>
+          <span id="dashPaidCount" class="text-[11px] text-slate-400">0 สัญญา</span>
+        </div>
+
+        <div onclick="switchTab('customers')" class="bg-white p-3.5 rounded-2xl border border-slate-200 shadow-sm cursor-pointer active:scale-[0.98] transition hover:border-blue-400 group">
+          <div class="flex items-center justify-between">
+            <div class="flex items-center gap-1.5 text-xs font-semibold text-slate-500">
+              <i class="fa-solid fa-users text-blue-500"></i> ลูกค้าเกษตรกร
+            </div>
+            <i class="fa-solid fa-chevron-right text-xs text-slate-300 group-hover:translate-x-0.5 transition"></i>
+          </div>
+          <span id="dashCustomerCount" class="text-lg font-bold text-slate-800 block mt-1">0 คน</span>
+          <span id="dashContractCount" class="text-[11px] text-slate-400">0 สัญญา</span>
+        </div>
+      </div>
+
+      <div onclick="openContractFilterModal('OVERDUE')" class="bg-red-50 border border-red-200 p-3.5 rounded-2xl shadow-sm cursor-pointer active:scale-[0.98] transition flex items-center justify-between">
+        <div>
+          <div class="text-xs font-semibold text-red-700 flex items-center gap-1.5"><i class="fa-solid fa-triangle-exclamation"></i> เกินกำหนดชำระ</div>
+          <span id="dashOverdueAmount" class="text-lg font-black text-red-600 block mt-0.5">฿ 0</span>
+        </div>
+        <div class="text-right">
+          <span id="dashOverdueCount" class="text-[11px] text-red-500 block">0 สัญญา</span>
+          <i class="fa-solid fa-chevron-right text-xs text-red-300"></i>
+        </div>
+      </div>
+
+      <div class="bg-white rounded-2xl p-4 shadow-sm border border-slate-200 space-y-3">
+        <div class="flex items-center justify-between border-b pb-2">
+          <h3 class="font-bold text-slate-800 text-sm flex items-center gap-1.5">
+            <i class="fa-solid fa-clock text-emerald-600"></i> รายการสัญญาล่าสุด
+          </h3>
+          <button type="button" onclick="switchTab('customers')" class="text-xs text-emerald-600 font-semibold">ดูรายชื่อ &gt;</button>
+        </div>
+        <div id="dashRecentContracts" class="space-y-2"></div>
+      </div>
+    </div>
+
+    <!-- TAB 3: ประวัติลูกค้า -->
+    <div id="tabCustomers" class="hidden space-y-4">
+      <div class="bg-white rounded-2xl p-3 shadow-sm border border-slate-200">
+        <div class="relative">
+          <i class="fa-solid fa-magnifying-glass text-slate-400 text-sm absolute left-3.5 top-3"></i>
+          <input type="text" id="customerSearchInput" oninput="renderCustomerList()"
+            placeholder="ค้นหาชื่อลูกค้า, เลขบัตร 13 หลัก หรือเบอร์โทร..."
+            class="w-full pl-9 pr-3 py-2 text-sm border rounded-xl border-slate-300 focus:outline-none focus:ring-2 focus:ring-emerald-500 bg-slate-50">
+        </div>
+      </div>
+      <div id="customerListContainer" class="space-y-3"></div>
+    </div>
+
+  </main>
+
+  <!-- Bottom Navigation -->
+  <nav class="no-print fixed bottom-0 inset-x-0 bg-white border-t border-slate-200 shadow-lg z-40">
+    <div class="max-w-xl mx-auto grid grid-cols-3 text-xs">
+      <button type="button" id="navBtnForm" onclick="switchTab('form')"
+        class="py-2.5 text-emerald-600 font-bold flex flex-col items-center justify-center gap-0.5 border-t-2 border-emerald-600 bg-emerald-50/40">
+        <i class="fa-solid fa-file-signature text-base"></i>
+        <span>ทำสัญญาใหม่</span>
+      </button>
+      <button type="button" id="navBtnDashboard" onclick="switchTab('dashboard')"
+        class="py-2.5 text-slate-500 font-medium flex flex-col items-center justify-center gap-0.5 border-t-2 border-transparent hover:text-slate-700">
+        <i class="fa-solid fa-chart-pie text-base"></i>
+        <span>แดชบอร์ด</span>
+      </button>
+      <button type="button" id="navBtnCustomers" onclick="switchTab('customers')"
+        class="relative py-2.5 text-slate-500 font-medium flex flex-col items-center justify-center gap-0.5 border-t-2 border-transparent hover:text-slate-700">
+        <i class="fa-solid fa-address-book text-base"></i>
+        <span>ประวัติลูกค้า</span>
+        <span id="customerCountBadge" class="hidden absolute top-1.5 right-6 bg-emerald-600 text-white text-[9px] font-bold px-1.5 py-0.2 rounded-full">0</span>
+      </button>
+    </div>
+  </nav>
+
+  <!-- MODAL: รายการสัญญาแยกสถานะ -->
+  <div id="contractFilterModal" class="no-print fixed inset-0 bg-black/60 z-50 hidden flex items-center justify-center p-3">
+    <div class="bg-white rounded-2xl max-w-lg w-full max-h-[92vh] flex flex-col shadow-2xl overflow-hidden">
+      <div id="filterModalHeader" class="p-4 bg-emerald-700 text-white flex items-center justify-between">
+        <div>
+          <h3 class="font-bold text-base flex items-center gap-1.5">
+            <i id="filterModalIcon" class="fa-solid fa-list-check"></i>
+            <span id="filterModalTitleText">รายการสัญญา</span>
+          </h3>
+          <p id="filterModalSub" class="text-xs text-white/80">0 รายการ</p>
+        </div>
+        <button type="button" onclick="closeContractFilterModal()" class="text-white hover:text-emerald-200 text-xl p-1">
+          <i class="fa-solid fa-xmark"></i>
+        </button>
+      </div>
+      <div class="bg-slate-100 px-4 py-2 text-xs flex justify-between items-center border-b border-slate-200 font-semibold text-slate-700">
+        <span id="filterModalSummaryCount">จำนวน: 0 สัญญา</span>
+        <span id="filterModalSummarySum" class="text-emerald-700 font-bold">ยอดเงินรวม: ฿ 0</span>
+      </div>
+      <div class="p-4 overflow-y-auto space-y-3" id="filterModalList"></div>
+    </div>
+  </div>
+
+  <!-- MODAL: ประวัติลูกค้าแต่ละคน -->
+  <div id="customerDetailModal" class="no-print fixed inset-0 bg-black/60 z-50 hidden flex items-center justify-center p-3">
+    <div class="bg-white rounded-2xl max-w-lg w-full max-h-[92vh] flex flex-col shadow-2xl overflow-hidden">
+      <div class="p-4 bg-emerald-700 text-white flex items-center justify-between">
+        <div>
+          <h3 id="modalCustomerName" class="font-bold text-base">ชื่อลูกค้า</h3>
+          <p id="modalCustomerSub" class="text-xs text-emerald-100">เลขบัตร / เบอร์โทร</p>
+        </div>
+        <button type="button" onclick="closeCustomerModal()" class="text-white hover:text-emerald-200 text-xl p-1">
+          <i class="fa-solid fa-xmark"></i>
+        </button>
+      </div>
+      <div class="p-4 overflow-y-auto space-y-4">
+        <div class="grid grid-cols-2 gap-2 text-center">
+          <div class="bg-amber-50 border border-amber-200 p-2.5 rounded-xl">
+            <span class="text-[11px] text-amber-700 block">ยอดค้างชำระปัจจุบัน</span>
+            <span id="modalCustomerPending" class="text-base font-bold text-amber-600">฿ 0</span>
+          </div>
+          <div class="bg-emerald-50 border border-emerald-200 p-2.5 rounded-xl">
+            <span class="text-[11px] text-emerald-700 block">ยอดที่เคยซื้อทั้งหมด</span>
+            <span id="modalCustomerTotal" class="text-base font-bold text-emerald-700">฿ 0</span>
+          </div>
+        </div>
+        <div>
+          <span class="text-xs font-bold text-slate-700 block mb-2">ประวัติสัญญาซื้อเชื่อทั้งหมด</span>
+          <div id="modalCustomerContractsList" class="space-y-3"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: ตั้งค่า -->
+  <div id="settingsModal" class="no-print fixed inset-0 bg-black/60 z-50 hidden flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-sm w-full max-h-[92vh] overflow-y-auto p-5 space-y-4 shadow-2xl">
+      <div class="flex items-center justify-between">
+        <h3 class="font-bold text-slate-800 text-base flex items-center gap-2">
+          <i class="fa-solid fa-store text-emerald-600"></i> ตั้งค่า
+        </h3>
+        <button type="button" onclick="closeSettings()" class="text-slate-400 text-xl"><i class="fa-solid fa-xmark"></i></button>
+      </div>
+
+      <div class="space-y-3">
+        <h4 class="text-xs font-bold text-slate-700">ข้อมูลร้านค้า (ใช้พิมพ์บนสัญญา)</h4>
+        <div>
+          <label class="block text-xs font-semibold text-slate-600 mb-1">ชื่อร้านค้า / ผู้ให้สินเชื่อ</label>
+          <input type="text" id="settingShopName" class="w-full px-3 py-2 text-sm border rounded-xl border-slate-300">
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-slate-600 mb-1">ที่อยู่ร้านค้า / เบอร์โทร</label>
+          <input type="text" id="settingShopAddress" class="w-full px-3 py-2 text-sm border rounded-xl border-slate-300">
+        </div>
+        <button type="button" onclick="saveShopSettings()" class="w-full px-4 py-2 text-xs font-bold rounded-xl bg-emerald-600 text-white">บันทึกข้อมูลร้าน</button>
+      </div>
+
+      <div class="border-t pt-3 space-y-2">
+        <h4 class="text-xs font-bold text-slate-700 flex items-center gap-1.5"><i class="fa-solid fa-cloud text-blue-500"></i> ฐานข้อมูลคลาวด์ (Firebase ฟรี)</h4>
+        <p id="cloudInfo" class="text-[11px] text-slate-500 leading-relaxed"></p>
+
+        <div id="cloudConfigBox" class="space-y-2">
+          <textarea id="fbConfigInput" rows="5" placeholder='วางค่า firebaseConfig จาก Firebase ตรงนี้'
+            class="w-full px-3 py-2 text-[11px] font-mono border rounded-xl border-slate-300"></textarea>
+          <button type="button" onclick="saveFirebaseConfig()" class="w-full px-4 py-2 text-xs font-bold rounded-xl bg-blue-600 text-white">บันทึกการเชื่อมต่อ</button>
+        </div>
+
+        <div id="cloudLoginBox" class="hidden space-y-2">
+          <input type="email" id="fbEmail" placeholder="อีเมลที่สร้างใน Firebase" autocomplete="username" class="w-full px-3 py-2 text-sm border rounded-xl border-slate-300">
+          <input type="password" id="fbPassword" placeholder="รหัสผ่าน" autocomplete="current-password" class="w-full px-3 py-2 text-sm border rounded-xl border-slate-300">
+          <button type="button" onclick="cloudLogin()" class="w-full px-4 py-2 text-xs font-bold rounded-xl bg-blue-600 text-white">เข้าสู่ระบบคลาวด์</button>
+        </div>
+
+        <div id="cloudActionBox" class="hidden grid grid-cols-2 gap-2">
+          <button type="button" onclick="cloudSyncNow()" class="px-3 py-2 text-xs font-bold rounded-xl bg-blue-600 text-white"><i class="fa-solid fa-rotate"></i> ซิงค์ตอนนี้</button>
+          <button type="button" onclick="cloudLogout()" class="px-3 py-2 text-xs font-semibold rounded-xl bg-slate-100 text-slate-600">ออกจากระบบ</button>
+        </div>
+
+        <button type="button" id="cloudRemoveBtn" onclick="removeFirebaseConfig()" class="hidden w-full text-[11px] text-red-500 underline">ยกเลิกการเชื่อมต่อคลาวด์บนเครื่องนี้</button>
+      </div>
+
+      <div class="border-t pt-3 space-y-2">
+        <h4 class="text-xs font-bold text-slate-700 flex items-center gap-1.5"><i class="fa-solid fa-download text-emerald-600"></i> สำรองข้อมูล</h4>
+        <div class="grid grid-cols-2 gap-2">
+          <button type="button" onclick="exportCsv()" class="px-3 py-2 text-xs font-semibold rounded-xl bg-emerald-50 text-emerald-700 border border-emerald-200">ส่งออก CSV (Excel)</button>
+          <button type="button" onclick="exportJson()" class="px-3 py-2 text-xs font-semibold rounded-xl bg-emerald-50 text-emerald-700 border border-emerald-200">สำรอง JSON (พร้อมรูป)</button>
+        </div>
+        <button type="button" onclick="document.getElementById('importJsonInput').click()" class="w-full px-3 py-2 text-xs font-semibold rounded-xl bg-slate-100 text-slate-600">นำเข้าไฟล์สำรอง JSON</button>
+        <input type="file" id="importJsonInput" accept="application/json,.json" class="hidden" onchange="importJson(event)">
+      </div>
+    </div>
+  </div>
+
+  <!-- พิมพ์สัญญาขนาด A4 -->
+  <div id="printArea" class="hidden font-contract text-black"></div>
+
+  <script>
+    const DB_NAME = 'FertilizerAppDB';
+    const DB_VERSION = 1;
+    const STORE_NAME = 'contracts';
+    const SETTINGS_KEY = 'agri_shop_settings';
+    const FB_KEY = 'agri_firebase_config';
+
+    const DEFAULT_FB_CONFIG = {
+      apiKey: "AIzaSyBmSrnYfILpm9HwGD-JgjNMRSuyOXi1LTc",
+      authDomain: "fertilizer-credit.firebaseapp.com",
+      projectId: "fertilizer-credit",
+      storageBucket: "fertilizer-credit.firebasestorage.app",
+      messagingSenderId: "279417498312",
+      appId: "1:279417498312:web:4963bb784ce4d16f19d3fd",
+      measurementId: "G-GS81CJXCJ2"
+    };
+
+    let db = null;
+    let allContracts = [];
+    let contracts = [];
+    let cardPhotoBase64 = null;
+    let pickupPhotoBase64 = null;
+    let cardOcrCanvas = null;
+
+    const COMMON_FORMULAS = [
+      "15-15-15 (เสมอ)", "46-0-0 (ยูเรีย)", "16-20-0 (นาดำ/นาหว่าน)",
+      "0-0-60 (เร่งหัว/หวาน)", "21-0-0 (แอมโมเนียม)", "18-46-0 (ไดแอมโมเนียม)"
+    ];
+
+    let shopSettings = {
+      name: "ร้านเกษตรพัฒนาพาณิชย์",
+      address: "123 หมู่ 4 ต.หนองบัว อ.เมือง จ.บุรีรัมย์ โทร. 081-234-5678"
+    };
+
+    function esc(s) {
+      return String(s == null ? '' : s).replace(/[&<>"']/g, function(c) {
+        return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+      });
+    }
+
+    function toLocalISO(d) {
+      const z = function(n) { return String(n).padStart(2, '0'); };
+      return d.getFullYear() + '-' + z(d.getMonth() + 1) + '-' + z(d.getDate());
+    }
+
+    function parseDateStr(s) {
+      if (!s) return new Date(NaN);
+      const p = String(s).split('-').map(Number);
+      return new Date(p[0], (p[1] || 1) - 1, p[2] || 1);
+    }
+
+    function isValidCid(id) {
+      if (!/^\d{13}$/.test(id)) return false;
+      let sum = 0;
+      for (let i = 0; i < 12; i++) sum += parseInt(id[i], 10) * (13 - i);
+      return ((11 - (sum % 11)) % 10) === parseInt(id[12], 10);
+    }
+
+    function formatCid(v) {
+      const d = String(v || '').replace(/\D/g, '').slice(0, 13);
+      return [d.slice(0, 1), d.slice(1, 5), d.slice(5, 10), d.slice(10, 12), d.slice(12, 13)].filter(Boolean).join('-');
+    }
+
+    function findCitizenId(raw) {
+      const lines = raw.split(/\r?\n/);
+      const cands = [];
+      lines.forEach(function(l) {
+        const d = l.replace(/\D/g, '');
+        for (let i = 0; i + 13 <= d.length; i++) cands.push(d.substr(i, 13));
+      });
+      const valid = cands.find(isValidCid);
+      if (valid) return { id: valid, valid: true };
+      const whole = raw.replace(/\D/g, '');
+      for (let i = 0; i + 13 <= whole.length; i++) {
+        const c = whole.substr(i, 13);
+        if (isValidCid(c)) return { id: c, valid: true };
+      }
+      const line13 = lines.map(function(l) { return l.replace(/\D/g, ''); }).find(function(d) { return d.length === 13; });
+      if (line13) return { id: line13, valid: false };
+      return null;
+    }
+
+    function preprocessForOcr(img) {
+      const maxDim = 1800;
+      let w = img.width, h = img.height;
+      const scale = Math.min(1, maxDim / Math.max(w, h));
+      w = Math.round(w * scale); h = Math.round(h * scale);
+
+      const canvas = document.createElement('canvas');
+      canvas.width = w; canvas.height = h;
+      const ctx = canvas.getContext('2d', { willReadFrequently: true });
+      ctx.filter = 'contrast(140%) brightness(105%)';
+      ctx.drawImage(img, 0, 0, w, h);
+
+      const imgData = ctx.getImageData(0, 0, w, h);
+      const d = imgData.data;
+      const gray = new Uint8ClampedArray(w * h);
+      for (let i = 0, j = 0; i < d.length; i += 4, j++) {
+        gray[j] = (d[i] * 0.299 + d[i + 1] * 0.587 + d[i + 2] * 0.114) | 0;
+      }
+
+      const hist = new Int32Array(256);
+      for (let i = 0; i < gray.length; i++) hist[gray[i]]++;
+
+      const total = w * h;
+      let sum = 0;
+      for (let t = 0; t < 256; t++) sum += t * hist[t];
+
+      let sumB = 0, wB = 0, wF = 0, varMax = 0, threshold = 128;
+      for (let t = 0; t < 256; t++) {
+        wB += hist[t];
+        if (wB === 0) continue;
+        wF = total - wB;
+        if (wF === 0) break;
+        sumB += t * hist[t];
+        const mB = sumB / wB;
+        const mF = (sum - sumB) / wF;
+        const varBetween = wB * wF * (mB - mF) * (mB - mF);
+        if (varBetween > varMax) {
+          varMax = varBetween;
+          threshold = t;
+        }
+      }
+
+      for (let i = 0, j = 0; i < d.length; i += 4, j++) {
+        const val = gray[j] > threshold ? 255 : 0;
+        d[i] = val; d[i + 1] = val; d[i + 2] = val; d[i + 3] = 255;
+      }
+      ctx.putImageData(imgData, 0, 0);
+      return canvas;
+    }
+
+    function parseIdCardText(raw) {
+      const out = { citizenId: null, citizenIdValid: false, name: '', address: '' };
+      if (!raw) return out;
+
+      const idRes = findCitizenId(raw);
+      if (idRes) {
+        out.citizenId = idRes.id;
+        out.citizenIdValid = idRes.valid;
+      }
+
+      const rawLines = raw.split(/\r?\n/)
+        .map(function(l) { return l.replace(/[^ก-๙0-9a-zA-Z\s\/\.\-]/g, ' ').replace(/\s+/g, ' ').trim(); })
+        .filter(function(l) { return l.length > 2; });
+
+      const TITLE_PATTERN = /(นาย|นางสาว|นาง|น\.ส\.|เด็กชาย|เด็กหญิง|ด\.ช\.|ด\.ญ\.)\s*([ก-๙]+)\s+([ก-๙]+)/;
+      for (const line of rawLines) {
+        const match = line.match(TITLE_PATTERN);
+        if (match) {
+          out.name = (match[1] + ' ' + match[2] + ' ' + match[3]).trim();
+          break;
+        }
+      }
+
+      if (!out.name) {
+        const nameIndex = rawLines.findIndex(function(l) { return /ชื่อ|Name/i.test(l); });
+        if (nameIndex !== -1 && rawLines[nameIndex + 1]) {
+          const candidate = rawLines[nameIndex + 1].replace(/[a-zA-Z]/g, '').trim();
+          if (candidate.length > 3) out.name = candidate;
+        }
+      }
+
+      const joinedText = rawLines.join(' ');
+      const addrMatch = joinedText.match(/(?:ที่อยู่|ที่อยู|Address)?\s*(\d+[\d\/\sก-๙\.\-]+(?:หมู่ที่|หมู่|ต\.|ตำบล|อ\.|อำเภอ|จ\.|จังหวัด)[\d\sก-๙\.\-]+)/);
+      if (addrMatch && addrMatch[1]) {
+        let cleanAddr = addrMatch[1]
+          .replace(/[A-Za-z]/g, '')
+          .replace(/(วันที่|เกิด|หมดอายุ|Date|Issue|Expiry).*/, '')
+          .trim();
+        if (cleanAddr.length > 10) out.address = cleanAddr;
+      }
+
+      return out;
+    }
+
+    function readChunk(s, hasHigher) {
+      const dig = ['ศูนย์', 'หนึ่ง', 'สอง', 'สาม', 'สี่', 'ห้า', 'หก', 'เจ็ด', 'แปด', 'เก้า'];
+      const pos = ['', 'สิบ', 'ร้อย', 'พัน', 'หมื่น', 'แสน'];
+      s = s.replace(/^0+/, '');
+      const n = s.length;
+      let r = '';
+      for (let k = 0; k < n; k++) {
+        const d = parseInt(s[k], 10), p = n - k - 1;
+        if (!d) continue;
+        if (p === 0) r += (d === 1 && (n > 1 || hasHigher)) ? 'เอ็ด' : dig[d];
+        else if (p === 1) r += (d === 1 ? '' : d === 2 ? 'ยี่' : dig[d]) + 'สิบ';
+        else r += dig[d] + pos[p];
+      }
+      return r;
+    }
+
+    function intToThai(str) {
+      str = str.replace(/^0+/, '');
+      if (!str) return '';
+      if (str.length > 6) {
+        const head = str.slice(0, -6), tail = str.slice(-6);
+        return intToThai(head) + 'ล้าน' + (/^0+$/.test(tail) ? '' : readChunk(tail, true));
+      }
+      return readChunk(str, false);
+    }
+
+    function thaiBahtText(amount) {
+      amount = Math.round((Number(amount) || 0) * 100) / 100;
+      if (amount === 0) return 'ศูนย์บาทถ้วน';
+      const parts = amount.toFixed(2).split('.');
+      const intTxt = intToThai(parts[0]);
+      const decTxt = readChunk(parts[1], false);
+      if (!intTxt) return decTxt + 'สตางค์';
+      return intTxt + 'บาท' + (parts[1] === '00' ? 'ถ้วน' : decTxt + 'สตางค์');
+    }
+
+    function daysOverdue(c) {
+      if (!c || c.status === 'PAID') return 0;
+      const due = parseDateStr(c.dueDate);
+      if (isNaN(due.getTime())) return 0;
+      const today = new Date(); today.setHours(0, 0, 0, 0);
+      const diff = Math.round((today - due) / 86400000);
+      return diff > 0 ? diff : 0;
+    }
+
+    function formatThaiDate(d) {
+      if (!d || isNaN(d.getTime())) return '-';
+      const m = ["ม.ค.", "ก.พ.", "มี.ค.", "เม.ย.", "พ.ค.", "มิ.ย.", "ก.ค.", "ส.ค.", "ก.ย.", "ต.ค.", "พ.ย.", "ธ.ค."];
+      return d.getDate() + ' ' + m[d.getMonth()] + ' ' + (d.getFullYear() + 543);
+    }
+
+    function money(n) {
+      return (Number(n) || 0).toLocaleString('th-TH');
+    }
+
+    function initDB() {
+      return new Promise(function(resolve) {
+        try {
+          const req = indexedDB.open(DB_NAME, DB_VERSION);
+          req.onupgradeneeded = function(e) {
+            const database = e.target.result;
+            if (!database.objectStoreNames.contains(STORE_NAME)) {
+              database.createObjectStore(STORE_NAME, { keyPath: 'id' });
+            }
+          };
+          req.onsuccess = function(e) { db = e.target.result; resolve(db); };
+          req.onerror = function(err) { console.error('DB Error', err); resolve(null); };
+        } catch (e) { console.error(e); resolve(null); }
+      });
+    }
+
+    function rebuildContracts() {
+      allContracts.sort(function(a, b) { return new Date(b.createdAt) - new Date(a.createdAt); });
+      contracts = allContracts.filter(function(c) { return !c.deleted; });
+    }
+
+    function loadContracts() {
+      return new Promise(function(resolve) {
+        if (!db) return resolve();
+        const req = db.transaction(STORE_NAME, 'readonly').objectStore(STORE_NAME).getAll();
+        req.onsuccess = function() {
+          allContracts = req.result || [];
+          allContracts.forEach(function(c) { if (!c.updatedAt) c.updatedAt = c.createdAt; });
+          rebuildContracts();
+          updateDashboard();
+          updateCustomerCountBadge();
+          resolve();
+        };
+        req.onerror = function() { resolve(); };
+      });
+    }
+
+    function saveContractDB(contract) {
+      return new Promise(function(resolve) {
+        if (!db) return resolve(false);
+        const req = db.transaction(STORE_NAME, 'readwrite').objectStore(STORE_NAME).put(contract);
+        req.onsuccess = function() { resolve(true); };
+        req.onerror = function() { resolve(false); };
+      });
+    }
+
+    function refreshAllViews() {
+      rebuildContracts();
+      updateDashboard();
+      updateCustomerCountBadge();
+      if (!document.getElementById('tabCustomers').classList.contains('hidden')) renderCustomerList();
+      if (!document.getElementById('contractFilterModal').classList.contains('hidden')) renderFilteredContracts();
+    }
+
+    let fsdb = null, fbAuth = null, cloudUser = null, cloudErr = '';
+    const CLOUD_UI = {
+      off:     ['bg-slate-500/60', 'fa-cloud', 'ออฟไลน์'],
+      login:   ['bg-amber-500', 'fa-user-lock', 'ยังไม่ล็อกอิน'],
+      syncing: ['bg-blue-500', 'fa-rotate fa-spin', 'กำลังซิงค์'],
+      ok:      ['bg-emerald-500', 'fa-cloud', 'ซิงค์แล้ว'],
+      error:   ['bg-red-500', 'fa-triangle-exclamation', 'ซิงค์ไม่สำเร็จ']
+    };
+
+    function setCloudState(state, detail) {
+      cloudErr = state === 'error' ? (detail || '') : '';
+      const ui = CLOUD_UI[state] || CLOUD_UI.off;
+      document.getElementById('cloudPill').className = 'text-[10px] px-2 py-1 rounded-full flex items-center gap-1 ' + ui[0];
+      document.getElementById('cloudIcon').className = 'fa-solid ' + ui[1];
+      document.getElementById('cloudText').innerText = ui[2];
+      updateSettingsCloudUI();
+    }
+
+    function parseFirebaseConfig(text) {
+      const keys = ['apiKey', 'authDomain', 'projectId', 'storageBucket', 'messagingSenderId', 'appId', 'measurementId'];
+      const cfg = {};
+      keys.forEach(function(k) {
+        const m = text.match(new RegExp(k + '\\s*["\']?\\s*:\\s*["\']([^"\']+)["\']'));
+        if (m) cfg[k] = m[1];
+      });
+      return (cfg.apiKey && cfg.projectId) ? cfg : null;
+    }
+
+    function getFirebaseConfig() {
+      try {
+        const stored = localStorage.getItem(FB_KEY);
+        if (stored) return JSON.parse(stored);
+      } catch (e) {}
+      return DEFAULT_FB_CONFIG;
+    }
+
+    function initFirebase() {
+      const cfg = getFirebaseConfig();
+      if (!cfg || typeof firebase === 'undefined') { setCloudState('off'); return; }
+      try {
+        if (!firebase.apps.length) firebase.initializeApp(cfg);
+        fbAuth = firebase.auth();
+        fsdb = firebase.firestore();
+        setCloudState('login');
+        fbAuth.onAuthStateChanged(async function(u) {
+          cloudUser = u;
+          if (u) { await syncAll(); }
+          else { setCloudState('login'); }
+        });
+      } catch (e) {
+        console.error(e);
+        setCloudState('error', 'ค่า config ไม่ถูกต้อง: ' + e.message);
+      }
+    }
+
+    function cloudErrText(e) {
+      const c = (e && (e.code || '')) + '';
+      if (c.includes('permission-denied')) return 'ถูกปฏิเสธสิทธิ์ — ตรวจ Rules ใน Firestore';
+      if (c.includes('unavailable') || c.includes('network')) return 'ออฟไลน์ / เชื่อมต่อเน็ตไม่ได้';
+      return (e && e.message) ? e.message : 'เกิดข้อผิดพลาด';
+    }
+
+    async function cloudPush(c) {
+      if (!fsdb || !cloudUser) return false;
+      try {
+        const meta = {};
+        Object.keys(c).forEach(function(k) { if (['cardPhoto', 'pickupPhoto', 'photosSynced'].indexOf(k) === -1) meta[k] = c[k]; });
+        meta.hasPhotos = !c.deleted && !!(c.cardPhoto || c.pickupPhoto || c.hasPhotos);
+        const clean = JSON.parse(JSON.stringify(meta));
+        const batch = fsdb.batch();
+        batch.set(fsdb.collection('contracts').doc(c.id), clean);
+        if (c.deleted) {
+          batch.delete(fsdb.collection('photos').doc(c.id));
+        } else {
+          const hasNewPhotos = !c.photosSynced && (c.cardPhoto || c.pickupPhoto);
+          if (hasNewPhotos) {
+            batch.set(fsdb.collection('photos').doc(c.id), { cardPhoto: c.cardPhoto || null, pickupPhoto: c.pickupPhoto || null });
+          }
+          c.photosSynced = c.photosSynced || hasNewPhotos;
+        }
+        await batch.commit();
+        c.hasPhotos = clean.hasPhotos;
+        await saveContractDB(c);
+        return true;
+      } catch (e) {
+        console.error('cloudPush', e);
+        setCloudState('error', cloudErrText(e));
+        return false;
+      }
+    }
+
+    function pushAndUpdate(c) {
+      if (!fsdb || !cloudUser) return;
+      setCloudState('syncing');
+      cloudPush(c).then(function(ok) { if (ok) setCloudState('ok'); });
+    }
+
+    async function ensurePhotos(c) {
+      if (!c || c.deleted || c.cardPhoto || c.pickupPhoto || !c.hasPhotos || !fsdb || !cloudUser) return c;
+      try {
+        const d = await fsdb.collection('photos').doc(c.id).get();
+        if (d.exists) {
+          const p = d.data();
+          c.cardPhoto = p.cardPhoto || null;
+          c.pickupPhoto = p.pickupPhoto || null;
+          c.photosSynced = true;
+          await saveContractDB(c);
+        }
+      } catch (e) { console.error('ensurePhotos', e); }
+      return c;
+    }
+
+    async function syncAll() {
+      if (!fsdb || !cloudUser) return;
+      setCloudState('syncing');
+      try {
+        const snap = await fsdb.collection('contracts').get();
+        const cloudMap = {};
+        snap.forEach(function(d) { cloudMap[d.id] = d.data(); });
+        const localMap = {};
+        allContracts.forEach(function(c) { localMap[c.id] = c; });
+
+        for (const id in cloudMap) {
+          const cd = cloudMap[id], ld = localMap[id];
+          if (!ld) {
+            const rec = Object.assign({}, cd, { photosSynced: true });
+            allContracts.push(rec);
+            await saveContractDB(rec);
+          } else if (new Date(cd.updatedAt || 0) > new Date(ld.updatedAt || 0)) {
+            Object.assign(ld, cd, { photosSynced: true });
+            if (cd.deleted) { ld.cardPhoto = null; ld.pickupPhoto = null; }
+            await saveContractDB(ld);
+          }
+        }
+        let failed = false;
+        for (const ld of allContracts) {
+          const cd = cloudMap[ld.id];
+          const needPhotos = !ld.deleted && !ld.photosSynced && (ld.cardPhoto || ld.pickupPhoto);
+          if (!cd || new Date(ld.updatedAt || 0) > new Date(cd.updatedAt || 0) || needPhotos) {
+            const ok = await cloudPush(ld);
+            if (!ok) { failed = true; break; }
+          }
+        }
+        refreshAllViews();
+        if (!failed) setCloudState('ok');
+      } catch (e) {
+        console.error('syncAll', e);
+        setCloudState('error', cloudErrText(e));
+      }
+    }
+
+    async function cloudSyncNow() {
+      if (!cloudUser) { showToast('ยังไม่ได้เข้าสู่ระบบคลาวด์', 'warning'); return; }
+      await syncAll();
+      showToast(cloudErr ? 'ซิงค์ไม่สำเร็จ' : 'ซิงค์เรียบร้อย', cloudErr ? 'error' : 'success');
+    }
+
+    async function cloudLogin() {
+      if (!fbAuth) { showToast('ยังไม่ได้ตั้งค่าการเชื่อมต่อ', 'warning'); return; }
+      const email = document.getElementById('fbEmail').value.trim();
+      const pw = document.getElementById('fbPassword').value;
+      if (!email || !pw) { showToast('กรอกอีเมลและรหัสผ่าน', 'warning'); return; }
+      try {
+        await fbAuth.signInWithEmailAndPassword(email, pw);
+        document.getElementById('fbPassword').value = '';
+        showToast('เข้าสู่ระบบสำเร็จ');
+      } catch (e) {
+        const c = e.code || '';
+        const msg = (c.includes('invalid-credential') || c.includes('wrong-password') || c.includes('user-not-found') || c.includes('invalid-email'))
+          ? 'อีเมลหรือรหัสผ่านไม่ถูกต้อง'
+          : c.includes('too-many-requests') ? 'ลองผิดหลายครั้ง กรุณารอสักครู่'
+          : c.includes('network') ? 'เชื่อมต่ออินเทอร์เน็ตไม่ได้'
+          : c.includes('operation-not-allowed') ? 'ยังไม่ได้เปิด Email/Password ใน Firebase'
+          : 'เข้าสู่ระบบไม่สำเร็จ (' + c + ')';
+        showToast(msg, 'error');
+      }
+    }
+
+    async function cloudLogout() {
+      if (fbAuth) await fbAuth.signOut();
+      showToast('ออกจากระบบคลาวด์แล้ว (ข้อมูลในเครื่องยังอยู่)');
+      updateSettingsCloudUI();
+    }
+
+    function saveFirebaseConfig() {
+      const cfg = parseFirebaseConfig(document.getElementById('fbConfigInput').value);
+      if (!cfg) { showToast('อ่านค่า config ไม่ได้ ต้องมี apiKey และ projectId', 'error'); return; }
+      localStorage.setItem(FB_KEY, JSON.stringify(cfg));
+      showToast('บันทึกแล้ว กำลังรีโหลด...');
+      setTimeout(function() { location.reload(); }, 700);
+    }
+
+    function removeFirebaseConfig() {
+      if (!confirm('ยกเลิกการเชื่อมต่อคลาวด์บนเครื่องนี้? (ข้อมูลในคลาวด์และในเครื่องไม่ถูกลบ)')) return;
+      localStorage.removeItem(FB_KEY);
+      location.reload();
+    }
+
+    function updateSettingsCloudUI() {
+      const cfg = getFirebaseConfig();
+      const info = document.getElementById('cloudInfo');
+      const cfgBox = document.getElementById('cloudConfigBox');
+      const loginBox = document.getElementById('cloudLoginBox');
+      const actBox = document.getElementById('cloudActionBox');
+      const rm = document.getElementById('cloudRemoveBtn');
+      [cfgBox, loginBox, actBox, rm].forEach(function(el) { el.classList.add('hidden'); });
+      if (!cfg) {
+        info.innerText = 'ยังไม่ได้เชื่อมต่อ — ตอนนี้ข้อมูลเก็บเฉพาะในเครื่องนี้ วางค่า firebaseConfig ด้านล่างเพื่อเชื่อมต่อ';
+        cfgBox.classList.remove('hidden');
+        return;
+      }
+      rm.classList.remove('hidden');
+      if (!cloudUser) {
+        info.innerText = 'โปรเจกต์: ' + cfg.projectId + ' — กรุณาเข้าสู่ระบบ' + (cloudErr ? ' (' + cloudErr + ')' : '');
+        loginBox.classList.remove('hidden');
+      } else {
+        info.innerText = 'โปรเจกต์: ' + cfg.projectId + ' | ผู้ใช้: ' + (cloudUser.email || '') + (cloudErr ? ' | ⚠ ' + cloudErr : ' | ซิงค์อัตโนมัติทุกครั้งที่บันทึก');
+        actBox.classList.remove('hidden');
+        actBox.classList.add('grid');
+      }
+    }
+
+    window.addEventListener('online', function() { if (cloudUser) syncAll(); });
+
+    window.addEventListener('DOMContentLoaded', async function() {
+      loadSettings();
+      await initDB();
+      await loadContracts();
+      initFirebase();
+
+      addFertilizerRow();
+      const defDue = new Date();
+      defDue.setMonth(defDue.getMonth() + 6);
+      document.getElementById('dueDate').value = toLocalISO(defDue);
+
+      ['citizenId', 'customerName', 'customerAddress'].forEach(function(id) {
+        document.getElementById(id).addEventListener('input', function(e) { e.target.classList.remove('ocr-filled'); });
+      });
+    });
+
+    function triggerPhoto(type) {
+      document.getElementById(type === 'card' ? 'cardPhotoInput' : 'pickupPhotoInput').click();
+    }
+
+    function resizeToDataUrl(img, maxDim, quality) {
+      let w = img.width, h = img.height;
+      if (w > maxDim || h > maxDim) {
+        if (w > h) { h = Math.round(h * maxDim / w); w = maxDim; }
+        else { w = Math.round(w * maxDim / h); h = maxDim; }
+      }
+      const canvas = document.createElement('canvas');
+      canvas.width = w; canvas.height = h;
+      canvas.getContext('2d').drawImage(img, 0, 0, w, h);
+      return canvas.toDataURL('image/jpeg', quality);
+    }
+
+    function setCardPreview(src) {
+      document.getElementById('cardImagePreview').src = src;
+      document.getElementById('cardImagePreview').classList.remove('hidden');
+      document.getElementById('cardPhotoPlaceholder').classList.add('hidden');
+      document.getElementById('cardBadge').classList.remove('hidden');
+    }
+
+    function handleImage(event, type) {
+      const file = event.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = function(e) {
+        const img = new Image();
+        img.onload = function() {
+          const stored = resizeToDataUrl(img, 720, 0.7);
+          if (type === 'card') {
+            cardPhotoBase64 = stored;
+            setCardPreview(stored);
+            cardOcrCanvas = preprocessForOcr(img);
+            document.getElementById('ocrPanel').classList.remove('hidden');
+            document.getElementById('ocrResultMsg').innerHTML = '';
+          } else {
+            pickupPhotoBase64 = stored;
+            document.getElementById('pickupImagePreview').src = stored;
+            document.getElementById('pickupImagePreview').classList.remove('hidden');
+            document.getElementById('pickupPhotoPlaceholder').classList.add('hidden');
+            document.getElementById('pickupBadge').classList.remove('hidden');
+          }
+          showToast('บันทึกรูปภาพแล้ว');
+        };
+        img.src = e.target.result;
+      };
+      reader.readAsDataURL(file);
+      event.target.value = '';
+    }
+
+    let ocrWorker = null;
+    function setOcrProgress(m) {
+      const map = {
+        'loading tesseract core': 'กำลังโหลดตัวอ่าน OCR...',
+        'initializing tesseract': 'เตรียมระบบ...',
+        'loading language traineddata': 'กำลังโหลดข้อมูลภาษาไทย (ครั้งแรกเท่านั้น)...',
+        'initializing api': 'เตรียมระบบ...',
+        'recognizing text': 'กำลังอ่านข้อความจากบัตร...'
+      };
+      const pct = Math.round((m.progress || 0) * 100);
+      document.getElementById('ocrStatus').innerText = (map[m.status] || m.status) + ' ' + pct + '%';
+      document.getElementById('ocrBar').style.width = pct + '%';
+    }
+
+    async function getOcrWorker() {
+      if (ocrWorker) return ocrWorker;
+      const w = await Tesseract.createWorker('tha+eng', 1, { logger: setOcrProgress });
+      await w.setParameters({ preserve_interword_spaces: '1' });
+      ocrWorker = w;
+      return w;
+    }
+
+    function setOcrField(id, val) {
+      const el = document.getElementById(id);
+      el.value = val;
+      el.classList.add('ocr-filled');
+    }
+
+    async function runCardOcr() {
+      if (!cardOcrCanvas) { showToast('กรุณาถ่ายรูปบัตรก่อน', 'warning'); return; }
+      if (typeof Tesseract === 'undefined') { showToast('โหลดตัวอ่าน OCR ไม่สำเร็จ (ต้องต่อเน็ต)', 'error'); return; }
+      const btn = document.getElementById('ocrBtn');
+      const wrap = document.getElementById('ocrProgressWrap');
+      const msg = document.getElementById('ocrResultMsg');
+      btn.disabled = true;
+      wrap.classList.remove('hidden');
+      msg.innerHTML = '';
+      document.getElementById('ocrBar').style.width = '0%';
+      try {
+        const worker = await getOcrWorker();
+        const res = await worker.recognize(cardOcrCanvas);
+        const p = parseIdCardText(res.data.text || '');
+        const found = [];
+        if (p.citizenId) {
+          const el = document.getElementById('citizenId');
+          el.value = formatCid(p.citizenId);
+          el.classList.add('ocr-filled');
+          await onCitizenIdInput(el);
+          found.push('เลขบัตร ' + (p.citizenIdValid ? '✓ ผ่านการตรวจสอบ' : '⚠ ตัวเลขอาจผิด'));
+        }
+        if (p.name) { setOcrField('customerName', p.name); found.push('ชื่อ'); }
+        if (p.address) { setOcrField('customerAddress', p.address); found.push('ที่อยู่'); }
+        if (found.length === 0) {
+          msg.innerHTML = '<span class="text-red-600">อ่านข้อมูลไม่ได้ แนะนำวางบัตรแนวราบ แสงสว่างสม่ำเสมอ หรือกรอกด้วยตนเอง</span>';
+        } else {
+          msg.innerHTML = '<span class="text-emerald-700 font-bold">อ่านได้: ' + esc(found.join(' • ')) + '</span> <span class="text-amber-600">— ตรวจทานช่องสีเหลืองก่อนบันทึก</span>';
+        }
+      } catch (e) {
+        console.error(e);
+        msg.innerHTML = '<span class="text-red-600">OCR ผิดพลาด: ' + esc(e.message || e) + '</span>';
+      } finally {
+        btn.disabled = false;
+        wrap.classList.add('hidden');
+      }
+    }
+
+    async function onCitizenIdInput(el) {
+      const clean = el.value.replace(/\D/g, '').slice(0, 13);
+      el.value = formatCid(clean);
+      const hint = document.getElementById('cidHint');
+      const badge = document.getElementById('existingCustomerTag');
+      if (clean.length < 13) {
+        hint.innerHTML = clean.length ? '<span class="text-slate-400">กรอกแล้ว ' + clean.length + '/13 หลัก</span>' : '';
+        badge.classList.add('hidden');
+        return;
+      }
+      hint.innerHTML = isValidCid(clean)
+        ? '<span class="text-emerald-600 font-semibold">✓ เลขบัตรถูกต้อง</span>'
+        : '<span class="text-red-600 font-semibold">✗ เลขบัตรไม่ผ่านการตรวจสอบ กรุณาเช็คตัวเลขอีกครั้ง</span>';
+
+      const mine = contracts.filter(function(c) { return c.customer && c.customer.citizenId === clean; });
+      if (mine.length === 0) { badge.classList.add('hidden'); return; }
+      badge.classList.remove('hidden');
+      const found = mine[0];
+      const nameEl = document.getElementById('customerName');
+      const phoneEl = document.getElementById('customerPhone');
+      const addrEl = document.getElementById('customerAddress');
+      if (!nameEl.value) nameEl.value = found.customer.name || '';
+      if (!phoneEl.value) phoneEl.value = found.customer.phone || '';
+      if (!addrEl.value) addrEl.value = found.customer.address || '';
+      if (!cardPhotoBase64) {
+        const withPhoto = mine.find(function(c) { return c.cardPhoto || c.hasPhotos; });
+        if (withPhoto) {
+          await ensurePhotos(withPhoto);
+          if (withPhoto.cardPhoto && !cardPhotoBase64) {
+            cardPhotoBase64 = withPhoto.cardPhoto;
+            setCardPreview(withPhoto.cardPhoto);
+          }
+        }
+      }
+      showToast('พบข้อมูลลูกค้าเดิม');
+    }
+
+    function addFertilizerRow() {
+      const container = document.getElementById('fertilizerItemsList');
+      const rowId = 'row_' + Date.now() + '_' + Math.random().toString(36).substr(2, 4);
+      let optionsHtml = '';
+      COMMON_FORMULAS.forEach(function(f) { optionsHtml += '<option value="' + esc(f) + '">' + esc(f) + '</option>'; });
+
+      const rowHtml =
+        '<div id="' + rowId + '" class="fertilizer-item-row bg-slate-50 border border-slate-200 rounded-xl p-3 relative space-y-2">' +
+          '<div class="flex items-center justify-between">' +
+            '<span class="text-xs font-bold text-slate-700">สูตรปุ๋ย</span>' +
+            '<button type="button" onclick="removeFertilizerRow(\'' + rowId + '\')" class="text-red-500 hover:text-red-700 text-xs">' +
+              '<i class="fa-solid fa-trash-can"></i> ลบ' +
+            '</button>' +
+          '</div>' +
+          '<div class="grid grid-cols-1 sm:grid-cols-2 gap-2">' +
+            '<div>' +
+              '<input type="text" list="formulaList_' + rowId + '" placeholder="เลือกหรือพิมพ์สูตร..."' +
+                ' class="formula-input w-full px-2.5 py-1.5 text-xs border rounded-lg bg-white border-slate-300 focus:outline-none focus:ring-1 focus:ring-emerald-500">' +
+              '<datalist id="formulaList_' + rowId + '">' + optionsHtml + '</datalist>' +
+            '</div>' +
+            '<div class="grid grid-cols-2 gap-2">' +
+              '<div>' +
+                '<input type="number" inputmode="decimal" min="0.1" step="any" placeholder="จำนวน (กส.)" oninput="calculateTotals()"' +
+                  ' class="bags-input w-full px-2.5 py-1.5 text-xs border rounded-lg bg-white border-slate-300 focus:outline-none text-center font-semibold">' +
+              '</div>' +
+              '<div>' +
+                '<input type="number" inputmode="decimal" min="0" step="any" placeholder="ราคา/กส." oninput="calculateTotals()"' +
+                  ' class="price-input w-full px-2.5 py-1.5 text-xs border rounded-lg bg-white border-slate-300 focus:outline-none text-right font-semibold">' +
+              '</div>' +
+            '</div>' +
+          '</div>' +
+          '<div class="text-right text-xs text-slate-600 font-bold">' +
+            'รวมรายการนี้: <span class="row-total text-emerald-700">฿ 0</span>' +
+          '</div>' +
+        '</div>';
+      container.insertAdjacentHTML('beforeend', rowHtml);
+    }
+
+    function removeFertilizerRow(rowId) {
+      if (document.querySelectorAll('.fertilizer-item-row').length <= 1) {
+        showToast('ต้องมีรายการปุ๋ยอย่างน้อย 1 แถว', 'warning');
+        return;
+      }
+      const el = document.getElementById(rowId);
+      if (el) el.remove();
+      calculateTotals();
+    }
+
+    function calculateTotals() {
+      let totalBags = 0, grandTotal = 0;
+      document.querySelectorAll('.fertilizer-item-row').forEach(function(row) {
+        const bags = Math.max(0, parseFloat(row.querySelector('.bags-input').value) || 0);
+        const price = Math.max(0, parseFloat(row.querySelector('.price-input').value) || 0);
+        const subtotal = bags * price;
+        row.querySelector('.row-total').innerText = '฿ ' + money(subtotal);
+        totalBags += bags;
+        grandTotal += subtotal;
+      });
+      document.getElementById('totalBagsDisplay').innerText = money(totalBags) + ' กระสอบ';
+      document.getElementById('grandTotalDisplay').innerText = '฿ ' + money(grandTotal);
+      return { totalBags: totalBags, grandTotal: grandTotal };
+    }
+
+    function selectSeason(val) {
+      if (!val) return;
+      const today = new Date();
+      today.setHours(0, 0, 0, 0);
+      let due = new Date();
+      if (val.indexOf('ข้าวนาปี') !== -1) {
+        due = new Date(today.getFullYear(), 11, 15);
+        if (due < today) due.setFullYear(today.getFullYear() + 1);
+      } else if (val.indexOf('ข้าวนาปรัง') !== -1) {
+        due = new Date(today.getFullYear(), 4, 15);
+        if (due < today) due.setFullYear(today.getFullYear() + 1);
+      } else if (val.indexOf('ตัดอ้อย') !== -1) {
+        due = new Date(today.getFullYear(), 2, 31);
+        if (due < today) due.setFullYear(today.getFullYear() + 1);
+      } else {
+        due = new Date(today); due.setMonth(today.getMonth() + 6);
+      }
+      document.getElementById('dueDate').value = toLocalISO(due);
+    }
+
+    function nextContractNo(now) {
+      const z = function(n) { return String(n).padStart(2, '0'); };
+      const prefix = 'AGR-' + String(now.getFullYear()).slice(-2) + z(now.getMonth() + 1) + z(now.getDate()) + '-';
+      let n = allContracts.filter(function(c) { return (c.contractNo || '').indexOf(prefix) === 0; }).length + 1;
+      let no = prefix + String(n).padStart(3, '0');
+      while (allContracts.some(function(c) { return c.contractNo === no; })) { n++; no = prefix + String(n).padStart(3, '0'); }
+      return no;
+    }
+
+    async function saveAndPrintContract(shouldPrint) {
+      if (shouldPrint === undefined) shouldPrint = true;
+      const citizenId = document.getElementById('citizenId').value.replace(/\D/g, '');
+      const customerName = document.getElementById('customerName').value.trim();
+      const customerPhone = document.getElementById('customerPhone').value.trim();
+      const customerAddress = document.getElementById('customerAddress').value.trim();
+      const dueDate = document.getElementById('dueDate').value;
+      const notes = document.getElementById('contractNotes').value.trim();
+
+      if (citizenId.length < 13) {
+        showToast('กรุณากรอกเลขบัตรประชาชนให้ครบ 13 หลัก', 'error');
+        document.getElementById('citizenId').focus();
+        return;
+      }
+      if (!isValidCid(citizenId) && !confirm('เลขบัตรประชาชนไม่ผ่านการตรวจสอบ ต้องการบันทึกต่อหรือไม่?')) {
+        document.getElementById('citizenId').focus();
+        return;
+      }
+      if (!customerName) {
+        showToast('กรุณากรอกชื่อ-นามสกุลลูกค้า', 'error');
+        document.getElementById('customerName').focus();
+        return;
+      }
+      if (!dueDate) {
+        showToast('กรุณาระบุวันครบกำหนดชำระ', 'error');
+        document.getElementById('dueDate').focus();
+        return;
+      }
+
+      const items = [];
+      let missingPrice = false;
+      document.querySelectorAll('.fertilizer-item-row').forEach(function(row) {
+        const formula = row.querySelector('.formula-input').value.trim();
+        const bags = parseFloat(row.querySelector('.bags-input').value) || 0;
+        const price = parseFloat(row.querySelector('.price-input').value) || 0;
+        if (formula && bags > 0) {
+          if (price <= 0) missingPrice = true;
+          items.push({ formula: formula, bags: bags, price: price, subtotal: bags * price });
+        }
+      });
+      if (items.length === 0) {
+        showToast('กรุณากรอกรายการปุ๋ยและจำนวนกระสอบ', 'error');
+        return;
+      }
+      if (missingPrice) {
+        showToast('กรุณากรอกราคาต่อกระสอบให้ครบทุกรายการ', 'error');
+        return;
+      }
+
+      const totals = calculateTotals();
+      const now = new Date();
+      const nowIso = now.toISOString();
+      const newContract = {
+        id: 'c_' + Date.now() + '_' + Math.random().toString(36).substr(2, 4),
+        contractNo: nextContractNo(now),
+        createdAt: nowIso,
+        updatedAt: nowIso,
+        status: 'PENDING',
+        paidAt: null,
+        customer: { citizenId: citizenId, name: customerName, phone: customerPhone, address: customerAddress },
+        items: items,
+        totalBags: totals.totalBags,
+        grandTotal: totals.grandTotal,
+        dueDate: dueDate,
+        notes: notes,
+        cardPhoto: cardPhotoBase64,
+        pickupPhoto: pickupPhotoBase64,
+        hasPhotos: !!(cardPhotoBase64 || pickupPhotoBase64),
+        photosSynced: false,
+        shop: Object.assign({}, shopSettings)
+      };
+
+      await saveContractDB(newContract);
+      allContracts.unshift(newContract);
+      refreshAllViews();
+      showToast('บันทึกสัญญา ' + newContract.contractNo + ' สำเร็จแล้ว');
+      pushAndUpdate(newContract);
+
+      if (shouldPrint) printContractDocument(newContract, true);
+      else resetForm();
+    }
+
+    async function printContractDocument(contract, resetAfter) {
+      if (resetAfter === undefined) resetAfter = false;
+      if (!contract) return;
+      await ensurePhotos(contract);
+      const printContainer = document.getElementById('printArea');
+      const createDate = new Date(contract.createdAt);
+      const dueDate = parseDateStr(contract.dueDate);
+      const shop = contract.shop || shopSettings;
+
+      let itemsRows = '';
+      contract.items.forEach(function(it, idx) {
+        itemsRows +=
+          '<tr class="border-b border-black">' +
+            '<td class="text-center py-1 border-r border-black">' + (idx + 1) + '</td>' +
+            '<td class="py-1 px-2 border-r border-black font-semibold">' + esc(it.formula) + '</td>' +
+            '<td class="text-center py-1 border-r border-black">' + esc(it.bags) + '</td>' +
+            '<td class="text-right py-1 px-2 border-r border-black">' + money(it.price) + '</td>' +
+            '<td class="text-right py-1 px-2 font-bold">' + money(it.subtotal) + '</td>' +
+          '</tr>';
+      });
+
+      const cardImgTag = contract.cardPhoto
+        ? '<img src="' + contract.cardPhoto + '" class="w-full h-28 object-contain border border-black rounded p-0.5">'
+        : '<div class="w-full h-28 border border-dashed border-black flex items-center justify-center text-xs text-gray-500">ไม่มีรูปบัตรประชาชน</div>';
+      const pickupImgTag = contract.pickupPhoto
+        ? '<img src="' + contract.pickupPhoto + '" class="w-full h-28 object-contain border border-black rounded p-0.5">'
+        : '<div class="w-full h-28 border border-dashed border-black flex items-center justify-center text-xs text-gray-500">ไม่มีรูปตอนรับปุ๋ย</div>';
+
+      printContainer.innerHTML =
+        '<div class="text-black text-[13px] leading-relaxed">' +
+          '<div class="text-center pb-2 border-b-2 border-black mb-3">' +
+            '<h2 class="text-xl font-bold font-sans">' + esc(shop.name) + '</h2>' +
+            '<p class="text-xs text-gray-700">' + esc(shop.address) + '</p>' +
+            '<h3 class="text-base font-bold mt-1 tracking-wide underline">สัญญาซื้อขายเชื่อปุ๋ยและหนังสือรับสภาพหนี้</h3>' +
+            '<div class="flex justify-between text-xs mt-1 font-semibold">' +
+              '<span>เลขที่สัญญา: <b class="font-mono text-sm">' + esc(contract.contractNo) + '</b></span>' +
+              '<span>วันที่ทำสัญญา: <b>' + formatThaiDate(createDate) + '</b></span>' +
+            '</div>' +
+          '</div>' +
+          '<div class="space-y-1 mb-2">' +
+            '<p>สัญญานี้ทำขึ้นระหว่าง <b>' + esc(shop.name) + '</b> (ซึ่งต่อไปนี้เรียกว่า "ผู้ขาย") ฝ่ายหนึ่ง กับ ' +
+              '<b>' + esc(contract.customer.name) + '</b> เลขประจำตัวประชาชน <b>' + esc(formatCid(contract.customer.citizenId)) + '</b> ' +
+              'โทรศัพท์ <b>' + esc(contract.customer.phone || '-') + '</b> อยู่บ้านเลขที่ <b>' + esc(contract.customer.address || '-') + '</b> (ซึ่งต่อไปนี้เรียกว่า "ผู้ซื้อ") อีกฝ่ายหนึ่ง</p>' +
+            '<p>โดยผู้ซื้อได้ตกลงซื้อปุ๋ยเคมี/ปุ๋ยอินทรีย์เป็นเงินเชื่อจากผู้ขาย และได้รับมอบสินค้าถูกต้องครบถ้วนตามรายการดังต่อไปนี้ไปแล้วในวันทำสัญญา:</p>' +
+          '</div>' +
+          '<table class="w-full border-collapse border border-black text-xs mb-3">' +
+            '<thead>' +
+              '<tr class="bg-gray-100 border-b border-black">' +
+                '<th class="py-1 border-r border-black w-10">ลำดับ</th>' +
+                '<th class="py-1 px-2 border-r border-black text-left">รายการสูตรปุ๋ย</th>' +
+                '<th class="py-1 border-r border-black w-20">จำนวน (กส.)</th>' +
+                '<th class="py-1 px-2 border-r border-black text-right w-24">ราคา/กส. (บาท)</th>' +
+                '<th class="py-1 px-2 text-right w-28">จำนวนเงิน (บาท)</th>' +
+              '</tr>' +
+            '</thead>' +
+            '<tbody>' +
+              itemsRows +
+              '<tr class="border-t-2 border-black bg-gray-50 font-bold">' +
+                '<td colspan="2" class="text-center py-1 border-r border-black">รวมจำนวนกระสอบ</td>' +
+                '<td class="text-center py-1 border-r border-black">' + esc(contract.totalBags) + '</td>' +
+                '<td class="text-right py-1 px-2 border-r border-black">ยอดเงินรวมทั้งสิ้น:</td>' +
+                '<td class="text-right py-1 px-2 text-sm">฿ ' + money(contract.grandTotal) + '</td>' +
+              '</tr>' +
+              '<tr class="border-t border-black bg-gray-50">' +
+                '<td colspan="5" class="py-1.5 px-2 text-center font-bold">(ตัวอักษร: ' + thaiBahtText(contract.grandTotal) + ')</td>' +
+              '</tr>' +
+            '</tbody>' +
+          '</table>' +
+          '<div class="border border-black p-2 rounded mb-3 text-xs space-y-1 bg-gray-50/50">' +
+            '<p><b>ข้อตกลงและเงื่อนไขการชำระเงิน:</b></p>' +
+            '<p>1. ผู้ซื้อสัญญาว่าจะชำระเงินค่าปุ๋ยข้างต้นเต็มจำนวนให้แก่ผู้ขาย <b>ภายในวันที่ ' + formatThaiDate(dueDate) + '</b></p>' +
+            '<p>2. ผู้ซื้อยอมรับว่าได้รับมอบปุ๋ยครบถ้วนและถูกต้องตามสภาพเรียบร้อยแล้ว หากผิดนัดชำระยินยอมให้ดำเนินคดีตามกฎหมาย</p>' +
+            '<p>3. ผู้ซื้อยินยอมให้ผู้ขายเก็บรวบรวมและใช้ข้อมูลส่วนบุคคล รวมถึงภาพถ่ายบัตรประชาชน เพื่อวัตถุประสงค์ในการทำสัญญานี้และการติดตามการชำระหนี้เท่านั้น</p>' +
+            (contract.notes ? '<p>4. หมายเหตุ: ' + esc(contract.notes) + '</p>' : '') +
+          '</div>' +
+          '<div class="grid grid-cols-2 gap-4 mb-4">' +
+            '<div class="text-center"><span class="block text-[11px] font-bold mb-1">ภาพถ่ายบัตรประชาชนผู้ซื้อ</span>' + cardImgTag + '</div>' +
+            '<div class="text-center"><span class="block text-[11px] font-bold mb-1">ภาพถ่ายขณะรับมอบสินค้า</span>' + pickupImgTag + '</div>' +
+          '</div>' +
+          '<div class="grid grid-cols-3 gap-2 text-center text-xs pt-2">' +
+            '<div><p class="mb-8">ลงชื่อ..........................................................</p><p class="font-bold">(' + esc(contract.customer.name) + ')</p><p class="text-[11px] text-gray-600">ผู้ซื้อ / ผู้รับสภาพหนี้</p></div>' +
+            '<div><p class="mb-8">ลงชื่อ..........................................................</p><p class="font-bold">(' + esc(shop.name) + ')</p><p class="text-[11px] text-gray-600">ผู้ขาย / ผู้ส่งมอบ</p></div>' +
+            '<div><p class="mb-8">ลงชื่อ..........................................................</p><p class="font-bold">(..........................................................)</p><p class="text-[11px] text-gray-600">พยาน</p></div>' +
+          '</div>' +
+        '</div>';
+
+      printContainer.classList.remove('hidden');
+      let finished = false;
+      const done = function() {
+        if (finished) return;
+        finished = true;
+        window.removeEventListener('afterprint', done);
+        printContainer.classList.add('hidden');
+        if (resetAfter) resetForm();
+      };
+      window.addEventListener('afterprint', done);
+      setTimeout(function() { window.print(); done(); }, 350);
+    }
+
+    function resetForm() {
+      ['citizenId', 'customerName', 'customerPhone', 'customerAddress', 'contractNotes'].forEach(function(id) {
+        const el = document.getElementById(id);
+        el.value = '';
+        el.classList.remove('ocr-filled');
+      });
+      document.getElementById('cidHint').innerHTML = '';
+      document.getElementById('existingCustomerTag').classList.add('hidden');
+
+      cardPhotoBase64 = null;
+      pickupPhotoBase64 = null;
+      cardOcrCanvas = null;
+      document.getElementById('ocrPanel').classList.add('hidden');
+      document.getElementById('ocrResultMsg').innerHTML = '';
+      document.getElementById('cardImagePreview').classList.add('hidden');
+      document.getElementById('cardPhotoPlaceholder').classList.remove('hidden');
+      document.getElementById('cardBadge').classList.add('hidden');
+      document.getElementById('pickupImagePreview').classList.add('hidden');
+      document.getElementById('pickupPhotoPlaceholder').classList.remove('hidden');
+      document.getElementById('pickupBadge').classList.add('hidden');
+
+      document.getElementById('fertilizerItemsList').innerHTML = '';
+      addFertilizerRow();
+      calculateTotals();
+    }
+
+    let currentFilterStatus = 'ALL';
+
+    function openContractFilterModal(filterStatus) {
+      currentFilterStatus = filterStatus;
+      const header = document.getElementById('filterModalHeader');
+      const icon = document.getElementById('filterModalIcon');
+      const titleText = document.getElementById('filterModalTitleText');
+      if (filterStatus === 'PENDING') {
+        header.className = 'p-4 bg-amber-600 text-white flex items-center justify-between';
+        icon.className = 'fa-solid fa-clock text-amber-200';
+        titleText.innerText = 'รายชื่อลูกหนี้ค้างชำระ (ยังไม่ชำระ)';
+      } else if (filterStatus === 'OVERDUE') {
+        header.className = 'p-4 bg-red-600 text-white flex items-center justify-between';
+        icon.className = 'fa-solid fa-triangle-exclamation text-red-200';
+        titleText.innerText = 'เกินกำหนดชำระ (ต้องทวงถาม)';
+      } else if (filterStatus === 'PAID') {
+        header.className = 'p-4 bg-emerald-700 text-white flex items-center justify-between';
+        icon.className = 'fa-solid fa-circle-check text-emerald-200';
+        titleText.innerText = 'รายชื่อสัญญารับเงินครบแล้ว';
+      } else {
+        header.className = 'p-4 bg-slate-800 text-white flex items-center justify-between';
+        icon.className = 'fa-solid fa-folder-open text-slate-300';
+        titleText.innerText = 'รายการสัญญาทั้งหมดในระบบ';
+      }
+      renderFilteredContracts();
+      document.getElementById('contractFilterModal').classList.remove('hidden');
+    }
+
+    function closeContractFilterModal() {
+      document.getElementById('contractFilterModal').classList.add('hidden');
+    }
+
+    function overdueBadge(c) {
+      const d = daysOverdue(c);
+      return d > 0 ? '<span class="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-red-100 text-red-700">เกิน ' + d + ' วัน</span>' : '';
+    }
+
+    function printContractById(id) {
+      const c = allContracts.find(function(x) { return x.id === id; });
+      if (c) printContractDocument(c);
+    }
+
+    function renderFilteredContracts() {
+      const container = document.getElementById('filterModalList');
+      let filtered;
+      if (currentFilterStatus === 'PENDING') filtered = contracts.filter(function(c) { return c.status !== 'PAID'; });
+      else if (currentFilterStatus === 'PAID') filtered = contracts.filter(function(c) { return c.status === 'PAID'; });
+      else if (currentFilterStatus === 'OVERDUE') filtered = contracts.filter(function(c) { return daysOverdue(c) > 0; }).sort(function(a, b) { return daysOverdue(b) - daysOverdue(a); });
+      else filtered = contracts.slice();
+
+      const sumGrand = filtered.reduce(function(s, c) { return s + (parseFloat(c.grandTotal) || 0); }, 0);
+      document.getElementById('filterModalSub').innerText = filtered.length + ' รายการ';
+      document.getElementById('filterModalSummaryCount').innerText = 'พบทั้งหมด: ' + filtered.length + ' สัญญา';
+      document.getElementById('filterModalSummarySum').innerText = 'ยอดรวม: ฿ ' + money(sumGrand);
+
+      if (filtered.length === 0) {
+        container.innerHTML =
+          '<div class="text-center py-10 text-slate-400">' +
+            '<i class="fa-solid fa-circle-check text-4xl mb-2 text-slate-300"></i>' +
+            '<p class="text-sm">ไม่มีข้อมูลในหมวดหมู่นี้</p>' +
+          '</div>';
+        return;
+      }
+
+      let html = '';
+      filtered.forEach(function(c) {
+        const isPaid = c.status === 'PAID';
+        const summary = c.items.map(function(it) { return it.formula + ' (' + it.bags + ' กส.)'; }).join(', ');
+        const tel = c.customer.phone ? esc(c.customer.phone) : '';
+        html +=
+          '<div class="border border-slate-200 rounded-xl p-3.5 bg-slate-50 space-y-2.5 shadow-sm">' +
+            '<div class="flex items-start justify-between gap-2">' +
+              '<div>' +
+                '<h4 class="font-bold text-slate-800 text-sm flex items-center gap-1.5">' +
+                  '<i class="fa-solid fa-user text-slate-400 text-xs"></i> ' + esc(c.customer.name) +
+                '</h4>' +
+                '<div class="flex flex-wrap items-center gap-2 mt-0.5">' +
+                  '<span class="text-xs text-slate-500 font-mono">บัตร: ' + esc(formatCid(c.customer.citizenId)) + '</span>' +
+                  (tel ? '<a href="tel:' + tel + '" class="inline-flex items-center gap-1 text-[11px] bg-emerald-100 hover:bg-emerald-200 text-emerald-800 px-2 py-0.5 rounded-full font-semibold"><i class="fa-solid fa-phone text-[10px]"></i> โทร ' + tel + '</a>' : '') +
+                '</div>' +
+              '</div>' +
+              '<div class="flex flex-col items-end gap-1">' +
+                '<span class="text-[10px] font-semibold px-2 py-0.5 rounded-full ' + (isPaid ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-700') + '">' + (isPaid ? 'ชำระแล้ว' : 'ค้างชำระ') + '</span>' +
+                overdueBadge(c) +
+              '</div>' +
+            '</div>' +
+            '<div class="bg-white p-2.5 rounded-lg border border-slate-200/70 text-xs space-y-1">' +
+              '<div class="flex justify-between text-slate-700">' +
+                '<span><b>ปุ๋ย:</b> ' + esc(summary) + '</span>' +
+                '<span class="font-bold whitespace-nowrap ml-2">' + esc(c.totalBags) + ' กส.</span>' +
+              '</div>' +
+              '<div class="flex justify-between text-[11px] text-slate-500 border-t border-slate-100 pt-1 mt-1">' +
+                '<span>ทำสัญญา: ' + formatThaiDate(new Date(c.createdAt)) + '</span>' +
+                '<span class="' + (!isPaid ? 'text-amber-700 font-bold' : '') + '">ครบกำหนด: ' + formatThaiDate(parseDateStr(c.dueDate)) + '</span>' +
+              '</div>' +
+            '</div>' +
+            '<div class="flex items-center justify-between pt-1">' +
+              '<div>' +
+                '<span class="text-[10px] text-slate-400 block">ยอดรวมทั้งสิ้น</span>' +
+                '<span class="font-black text-sm ' + (isPaid ? 'text-slate-700' : 'text-amber-600') + '">฿ ' + money(c.grandTotal) + '</span>' +
+              '</div>' +
+              '<div class="flex items-center gap-1.5">' +
+                '<button type="button" onclick="togglePaymentFromFilter(\'' + c.id + '\')"' +
+                  ' class="text-xs px-2.5 py-1.5 rounded-xl font-semibold shadow-sm transition active:scale-95 ' + (isPaid ? 'bg-slate-200 hover:bg-slate-300 text-slate-700' : 'bg-emerald-600 hover:bg-emerald-700 text-white') + '">' +
+                  (isPaid ? '<i class="fa-solid fa-rotate-left"></i> เป็นยังไม่จ่าย' : '<i class="fa-solid fa-check"></i> รับชำระแล้ว') +
+                '</button>' +
+                '<button type="button" onclick="printContractById(\'' + c.id + '\')"' +
+                  ' class="text-xs bg-slate-800 hover:bg-black text-white px-2.5 py-1.5 rounded-xl shadow-sm"><i class="fa-solid fa-print"></i></button>' +
+                '<button type="button" onclick="deleteContract(\'' + c.id + '\')"' +
+                  ' class="text-xs bg-red-50 hover:bg-red-100 text-red-600 px-2.5 py-1.5 rounded-xl border border-red-200"><i class="fa-solid fa-trash-can"></i></button>' +
+              '</div>' +
+            '</div>' +
+          '</div>';
+      });
+      container.innerHTML = html;
+    }
+
+    async function togglePaymentFromFilter(id) {
+      await togglePayment(id, false);
+      renderFilteredContracts();
+    }
+
+    async function togglePayment(id, reopenCustomerModal) {
+      if (reopenCustomerModal === undefined) reopenCustomerModal = false;
+      const c = allContracts.find(function(x) { return x.id === id; });
+      if (!c) return;
+      const nowPaid = c.status !== 'PAID';
+      c.status = nowPaid ? 'PAID' : 'PENDING';
+      c.paidAt = nowPaid ? new Date().toISOString() : null;
+      c.updatedAt = new Date().toISOString();
+      await saveContractDB(c);
+      pushAndUpdate(c);
+      showToast(nowPaid ? 'บันทึกรับเงินแล้ว' : 'ปรับสถานะเป็นค้างชำระ');
+      refreshAllViews();
+      if (reopenCustomerModal) openCustomerDetailModal(c.customer.citizenId);
+    }
+
+    async function deleteContract(id) {
+      const c = allContracts.find(function(x) { return x.id === id; });
+      if (!c) return;
+      if (!confirm('ลบสัญญา ' + c.contractNo + ' ของ ' + c.customer.name + '?\n(รูปบัตรและรูปรับของจะถูกลบด้วย)')) return;
+      c.deleted = true;
+      c.cardPhoto = null; c.pickupPhoto = null; c.hasPhotos = false; c.photosSynced = false;
+      c.updatedAt = new Date().toISOString();
+      await saveContractDB(c);
+      pushAndUpdate(c);
+      refreshAllViews();
+      const modal = document.getElementById('customerDetailModal');
+      if (!modal.classList.contains('hidden')) {
+        if (contracts.some(function(x) { return x.customer.citizenId === c.customer.citizenId; })) openCustomerDetailModal(c.customer.citizenId);
+        else closeCustomerModal();
+      }
+      showToast('ลบสัญญาแล้ว');
+    }
+
+    function updateDashboard() {
+      let totalAmount = 0, pendingAmount = 0, paidAmount = 0, pendingCount = 0, paidCount = 0, totalBags = 0;
+      let overdueAmount = 0, overdueCount = 0;
+      const customerIds = new Set();
+
+      contracts.forEach(function(c) {
+        const grand = parseFloat(c.grandTotal) || 0;
+        totalAmount += grand;
+        totalBags += parseFloat(c.totalBags) || 0;
+        if (c.customer && c.customer.citizenId) customerIds.add(c.customer.citizenId);
+        if (c.status === 'PAID') { paidAmount += grand; paidCount++; }
+        else {
+          pendingAmount += grand; pendingCount++;
+          if (daysOverdue(c) > 0) { overdueAmount += grand; overdueCount++; }
+        }
+      });
+
+      document.getElementById('dashPendingAmount').innerText = '฿ ' + money(pendingAmount);
+      document.getElementById('dashPendingCount').innerText = pendingCount + ' สัญญาค้าง (แตะเพื่อดู)';
+      document.getElementById('dashTotalAmount').innerText = '฿ ' + money(totalAmount);
+      document.getElementById('dashTotalBags').innerText = money(totalBags) + ' กระสอบ (แตะเพื่อดู)';
+      document.getElementById('dashPaidAmount').innerText = '฿ ' + money(paidAmount);
+      document.getElementById('dashPaidCount').innerText = paidCount + ' สัญญา (แตะเพื่อดู)';
+      document.getElementById('dashCustomerCount').innerText = customerIds.size + ' คน';
+      document.getElementById('dashContractCount').innerText = contracts.length + ' สัญญา (แตะเพื่อดู)';
+      document.getElementById('dashOverdueAmount').innerText = '฿ ' + money(overdueAmount);
+      document.getElementById('dashOverdueCount').innerText = overdueCount + ' สัญญา';
+
+      const recentContainer = document.getElementById('dashRecentContracts');
+      if (contracts.length === 0) {
+        recentContainer.innerHTML = '<p class="text-xs text-slate-400 text-center py-2">ยังไม่มีสัญญาในระบบ</p>';
+        return;
+      }
+      let recentHtml = '';
+      contracts.slice(0, 5).forEach(function(c) {
+        const isPaid = c.status === 'PAID';
+        const dOver = daysOverdue(c);
+        const statusText = isPaid ? 'ชำระแล้ว' : (dOver > 0 ? 'เกินกำหนด ' + dOver + ' วัน' : 'ค้างชำระ');
+        const statusClass = isPaid ? 'text-emerald-600' : (dOver > 0 ? 'text-red-600' : 'text-amber-600');
+        recentHtml +=
+          '<div class="flex items-center justify-between p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs">' +
+            '<div>' +
+              '<span class="font-bold text-slate-800 block">' + esc(c.customer.name) + '</span>' +
+              '<span class="text-[10px] text-slate-400">' + esc(c.contractNo) + ' | ครบ: ' + formatThaiDate(parseDateStr(c.dueDate)) + '</span>' +
+            '</div>' +
+            '<div class="text-right">' +
+              '<span class="font-bold ' + (isPaid ? 'text-slate-600' : 'text-amber-600') + '">฿' + money(c.grandTotal) + '</span>' +
+              '<span class="block text-[10px] ' + statusClass + ' font-semibold">' + statusText + '</span>' +
+            '</div>' +
+          '</div>';
+      });
+      recentContainer.innerHTML = recentHtml;
+    }
+
+    function renderCustomerList() {
+      const container = document.getElementById('customerListContainer');
+      const query = (document.getElementById('customerSearchInput').value || '').toLowerCase().trim();
+      const queryDigits = query.replace(/\D/g, '');
+
+      const customerMap = {};
+      contracts.forEach(function(c) {
+        const cid = c.customer.citizenId || 'UNKNOWN';
+        if (!customerMap[cid]) {
+          customerMap[cid] = { citizenId: cid, name: c.customer.name, phone: c.customer.phone, totalGrand: 0, pendingGrand: 0, totalBags: 0, overdue: 0, contracts: [] };
+        }
+        const m = customerMap[cid];
+        m.totalGrand += parseFloat(c.grandTotal) || 0;
+        m.totalBags += parseFloat(c.totalBags) || 0;
+        if (c.status !== 'PAID') {
+          m.pendingGrand += parseFloat(c.grandTotal) || 0;
+          if (daysOverdue(c) > 0) m.overdue++;
+        }
+        m.contracts.push(c);
+      });
+
+      let list = Object.values(customerMap);
+      if (query) {
+        list = list.filter(function(u) {
+          return (u.name || '').toLowerCase().indexOf(query) !== -1 ||
+            (queryDigits && u.citizenId.indexOf(queryDigits) !== -1) ||
+            (queryDigits && u.phone && u.phone.replace(/\D/g, '').indexOf(queryDigits) !== -1);
+        });
+      }
+
+      if (list.length === 0) {
+        container.innerHTML =
+          '<div class="bg-white rounded-2xl p-8 text-center text-slate-400 border border-slate-200">' +
+            '<i class="fa-solid fa-users-slash text-3xl mb-2 text-slate-300"></i>' +
+            '<p class="text-sm">ไม่พบข้อมูลลูกค้า</p>' +
+          '</div>';
+        return;
+      }
+
+      let html = '';
+      list.forEach(function(u) {
+        const hasDebt = u.pendingGrand > 0;
+        const badgeClass = u.overdue ? 'bg-red-100 text-red-700' : (hasDebt ? 'bg-amber-100 text-amber-800' : 'bg-emerald-100 text-emerald-800');
+        const badgeText = u.overdue ? 'เกินกำหนด' : (hasDebt ? 'มีหนี้ค้าง' : 'ปกติ / ชำระครบ');
+        const avatarChar = esc((u.name || '').replace(/^(นางสาว|นาย|นาง)\s*/, '').charAt(0) || 'ล');
+        html +=
+          '<div class="bg-white rounded-2xl p-4 shadow-sm border border-slate-200 space-y-2.5">' +
+            '<div class="flex items-start justify-between">' +
+              '<div class="flex items-center gap-3">' +
+                '<div class="w-10 h-10 rounded-full bg-emerald-100 text-emerald-700 flex items-center justify-center font-bold text-sm">' + avatarChar + '</div>' +
+                '<div>' +
+                  '<h4 class="font-bold text-slate-800 text-sm">' + esc(u.name) + '</h4>' +
+                  '<p class="text-xs text-slate-400 font-mono">บัตร: ' + esc(formatCid(u.citizenId)) + '</p>' +
+                '</div>' +
+              '</div>' +
+              '<span class="text-[10px] font-semibold px-2 py-0.5 rounded-full ' + badgeClass + '">' + badgeText + '</span>' +
+            '</div>' +
+            '<div class="grid grid-cols-2 gap-2 bg-slate-50 p-2.5 rounded-xl text-xs">' +
+              '<div>' +
+                '<span class="text-slate-400 block text-[10px]">หนี้ค้างชำระ:</span>' +
+                '<span class="font-bold ' + (hasDebt ? 'text-amber-600' : 'text-slate-700') + '">฿' + money(u.pendingGrand) + '</span>' +
+              '</div>' +
+              '<div>' +
+                '<span class="text-slate-400 block text-[10px]">ปุ๋ยที่เคยเอาไป:</span>' +
+                '<span class="font-bold text-slate-700">' + money(u.totalBags) + ' กระสอบ (' + u.contracts.length + ' สัญญา)</span>' +
+              '</div>' +
+            '</div>' +
+            '<div class="flex items-center justify-between pt-1 border-t border-slate-100">' +
+              '<span class="text-[11px] text-slate-400">โทร: ' + esc(u.phone || '-') + '</span>' +
+              '<button type="button" onclick="openCustomerDetailModal(\'' + esc(u.citizenId) + '\')"' +
+                ' class="text-xs bg-emerald-50 hover:bg-emerald-100 text-emerald-700 font-semibold px-3 py-1.5 rounded-xl border border-emerald-200 flex items-center gap-1">' +
+                '<i class="fa-solid fa-clock-rotate-left"></i> ดูประวัติย้อนหลัง' +
+              '</button>' +
+            '</div>' +
+          '</div>';
+      });
+      container.innerHTML = html;
+    }
+
+    function openCustomerDetailModal(citizenId) {
+      const userContracts = contracts.filter(function(c) { return c.customer && c.customer.citizenId === citizenId; });
+      if (userContracts.length === 0) return;
+      const first = userContracts[0];
+      document.getElementById('modalCustomerName').innerText = first.customer.name;
+      document.getElementById('modalCustomerSub').innerText = 'บัตร: ' + formatCid(first.customer.citizenId) + ' | โทร: ' + (first.customer.phone || '-');
+
+      let totalPending = 0, totalAll = 0, listHtml = '';
+      userContracts.forEach(function(c) {
+        const isPaid = c.status === 'PAID';
+        const grand = parseFloat(c.grandTotal) || 0;
+        totalAll += grand;
+        if (!isPaid) totalPending += grand;
+        const summary = c.items.map(function(it) { return it.formula + ' (' + it.bags + ' กส.)'; }).join(', ');
+        const paidInfo = (isPaid && c.paidAt) ? (' | รับเงิน: ' + formatThaiDate(new Date(c.paidAt))) : '';
+
+        listHtml +=
+          '<div class="border border-slate-200 rounded-xl p-3 bg-slate-50 space-y-2">' +
+            '<div class="flex items-center justify-between text-xs">' +
+              '<span class="font-mono font-bold text-emerald-700">' + esc(c.contractNo) + '</span>' +
+              '<div class="flex items-center gap-1">' +
+                overdueBadge(c) +
+                '<span class="text-[10px] font-semibold px-2 py-0.5 rounded-full ' + (isPaid ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-700') + '">' + (isPaid ? 'ชำระแล้ว' : 'ค้างชำระ') + '</span>' +
+              '</div>' +
+            '</div>' +
+            '<div class="text-xs text-slate-600">' +
+              '<p><b>ปุ๋ย:</b> ' + esc(summary) + '</p>' +
+              '<p class="text-[11px] text-slate-500 mt-0.5">ทำสัญญา: ' + formatThaiDate(new Date(c.createdAt)) + ' | กำหนดจ่าย: ' + formatThaiDate(parseDateStr(c.dueDate)) + paidInfo + '</p>' +
+            '</div>' +
+            '<div class="flex items-center justify-between pt-1 border-t border-slate-200">' +
+              '<span class="font-bold text-xs ' + (isPaid ? 'text-slate-600' : 'text-amber-600') + '">ยอดเงิน: ฿' + money(grand) + '</span>' +
+              '<div class="flex items-center gap-1.5">' +
+                '<button type="button" onclick="togglePayment(\'' + c.id + '\', true)" class="text-[11px] px-2 py-1 rounded-lg ' + (isPaid ? 'bg-slate-200 text-slate-700' : 'bg-emerald-600 text-white font-semibold') + '">' +
+                  (isPaid ? 'เปลี่ยนเป็นยังไม่จ่าย' : 'รับชำระแล้ว') +
+                '</button>' +
+                '<button type="button" onclick="printContractById(\'' + c.id + '\')" class="text-[11px] bg-slate-800 text-white px-2.5 py-1 rounded-lg"><i class="fa-solid fa-print"></i></button>' +
+                '<button type="button" onclick="deleteContract(\'' + c.id + '\')" class="text-[11px] bg-red-50 text-red-600 border border-red-200 px-2.5 py-1 rounded-lg"><i class="fa-solid fa-trash-can"></i></button>' +
+              '</div>' +
+            '</div>' +
+          '</div>';
+      });
+
+      document.getElementById('modalCustomerPending').innerText = '฿ ' + money(totalPending);
+      document.getElementById('modalCustomerTotal').innerText = '฿ ' + money(totalAll);
+      document.getElementById('modalCustomerContractsList').innerHTML = listHtml;
+      document.getElementById('customerDetailModal').classList.remove('hidden');
+    }
+
+    function closeCustomerModal() {
+      document.getElementById('customerDetailModal').classList.add('hidden');
+    }
+
+    function updateCustomerCountBadge() {
+      const badge = document.getElementById('customerCountBadge');
+      const unique = new Set(contracts.map(function(c) { return c.customer && c.customer.citizenId; }).filter(Boolean)).size;
+      if (unique > 0) { badge.innerText = unique; badge.classList.remove('hidden'); }
+      else badge.classList.add('hidden');
+    }
+
+    function switchTab(tab) {
+      const tabs = { form: 'tabForm', dashboard: 'tabDashboard', customers: 'tabCustomers' };
+      const navs = { form: 'navBtnForm', dashboard: 'navBtnDashboard', customers: 'navBtnCustomers' };
+      const inactive = "py-2.5 text-slate-500 font-medium flex flex-col items-center justify-center gap-0.5 border-t-2 border-transparent hover:text-slate-700";
+      const active = "py-2.5 text-emerald-600 font-bold flex flex-col items-center justify-center gap-0.5 border-t-2 border-emerald-600 bg-emerald-50/40";
+      Object.keys(tabs).forEach(function(k) {
+        document.getElementById(tabs[k]).classList.toggle('hidden', k !== tab);
+        const nav = document.getElementById(navs[k]);
+        const hasBadge = k === 'customers';
+        nav.className = (k === tab ? active : inactive) + (hasBadge ? ' relative' : '');
+      });
+      if (tab === 'dashboard') updateDashboard();
+      if (tab === 'customers') renderCustomerList();
+      window.scrollTo(0, 0);
+    }
+
+    function loadSettings() {
+      try {
+        const saved = localStorage.getItem(SETTINGS_KEY);
+        if (saved) shopSettings = Object.assign(shopSettings, JSON.parse(saved));
+      } catch (e) {}
+      document.getElementById('shopNameDisplay').innerText = shopSettings.name;
+    }
+
+    function openSettings() {
+      document.getElementById('settingShopName').value = shopSettings.name;
+      document.getElementById('settingShopAddress').value = shopSettings.address;
+      updateSettingsCloudUI();
+      document.getElementById('settingsModal').classList.remove('hidden');
+    }
+
+    function closeSettings() {
+      document.getElementById('settingsModal').classList.add('hidden');
+    }
+
+    function saveShopSettings() {
+      shopSettings.name = document.getElementById('settingShopName').value.trim() || 'ร้านเกษตรพัฒนาพาณิชย์';
+      shopSettings.address = document.getElementById('settingShopAddress').value.trim() || '';
+      try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(shopSettings)); } catch (e) {}
+      document.getElementById('shopNameDisplay').innerText = shopSettings.name;
+      showToast('บันทึกข้อมูลร้านค้าแล้ว');
+    }
+
+    function downloadFile(filename, content, mime) {
+      const blob = new Blob([content], { type: mime });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url; a.download = filename;
+      document.body.appendChild(a); a.click();
+      setTimeout(function() { URL.revokeObjectURL(url); a.remove(); }, 500);
+    }
+
+    function exportCsv() {
+      const head = ['เลขที่สัญญา', 'วันที่ทำสัญญา', 'ชื่อ-นามสกุล', 'เลขบัตรประชาชน', 'โทรศัพท์', 'ที่อยู่', 'รายการปุ๋ย', 'จำนวนกระสอบ', 'ยอดรวม (บาท)', 'ครบกำหนด', 'สถานะ', 'วันที่รับชำระ', 'เกินกำหนด (วัน)', 'หมายเหตุ'];
+      const q = function(v) { return '"' + String(v == null ? '' : v).replace(/\r?\n/g, ' ').replace(/"/g, '""') + '"'; };
+      const asText = function(v) { return v ? '="' + v + '"' : ''; };
+      const rows = contracts.map(function(c) {
+        return [
+          c.contractNo,
+          formatThaiDate(new Date(c.createdAt)),
+          c.customer.name,
+          asText(c.customer.citizenId),
+          asText(c.customer.phone),
+          c.customer.address,
+          c.items.map(function(i) { return i.formula + ' x' + i.bags + '@' + i.price; }).join(' | '),
+          c.totalBags,
+          c.grandTotal,
+          formatThaiDate(parseDateStr(c.dueDate)),
+          c.status === 'PAID' ? 'ชำระแล้ว' : 'ค้างชำระ',
+          c.paidAt ? formatThaiDate(new Date(c.paidAt)) : '',
+          daysOverdue(c) || '',
+          c.notes
+        ].map(q).join(',');
+      });
+      downloadFile('สัญญาปุ๋ย_' + toLocalISO(new Date()) + '.csv', '\uFEFF' + [head.map(q).join(',')].concat(rows).join('\r\n'), 'text/csv;charset=utf-8');
+    }
+
+    async function exportJson() {
+      for (const c of contracts) await ensurePhotos(c);
+      const data = { exportedAt: new Date().toISOString(), contracts: allContracts };
+      downloadFile('สำรองสัญญาปุ๋ย_' + toLocalISO(new Date()) + '.json', JSON.stringify(data), 'application/json');
+    }
+
+    function importJson(event) {
+      const file = event.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = async function() {
+        try {
+          const data = JSON.parse(reader.result);
+          const list = Array.isArray(data) ? data : data.contracts;
+          if (!Array.isArray(list)) throw new Error('รูปแบบไฟล์ไม่ถูกต้อง');
+          let added = 0;
+          for (const c of list) {
+            if (!c || !c.id || !c.customer || !Array.isArray(c.items)) continue;
+            if (!c.updatedAt) c.updatedAt = c.createdAt;
+            const ex = allContracts.find(function(x) { return x.id === c.id; });
+            if (!ex) { c.photosSynced = false; allContracts.push(c); await saveContractDB(c); added++; }
+            else if (new Date(c.updatedAt || 0) > new Date(ex.updatedAt || 0)) { Object.assign(ex, c, { photosSynced: false }); await saveContractDB(ex); added++; }
+          }
+          refreshAllViews();
+          showToast('นำเข้าแล้ว ' + added + ' รายการ');
+          if (cloudUser) syncAll();
+        } catch (e) {
+          showToast('นำเข้าไม่สำเร็จ: ' + e.message, 'error');
+        }
+      };
+      reader.readAsText(file);
+      event.target.value = '';
+    }
+
+    function showToast(msg, type) {
+      if (type === undefined) type = 'success';
+      const toast = document.getElementById('toast');
+      document.getElementById('toastMsg').innerText = msg;
+      const icon = document.getElementById('toastIcon');
+      if (type === 'error') icon.className = 'fa-solid fa-circle-exclamation text-red-400';
+      else if (type === 'warning') icon.className = 'fa-solid fa-triangle-exclamation text-amber-400';
+      else icon.className = 'fa-solid fa-circle-check text-emerald-400';
+      toast.classList.remove('opacity-0', 'pointer-events-none');
+      clearTimeout(showToast._t);
+      showToast._t = setTimeout(function() { toast.classList.add('opacity-0', 'pointer-events-none'); }, 2800);
+    }
+  </script>
+</body>
+</html>
