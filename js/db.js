@@ -1,13 +1,13 @@
 // ============================================================
-// js/db.js — IndexedDB (Contracts + Products), Settings & Firebase
+// js/db.js — IndexedDB (Contracts), Shop Settings Sync & Firebase
 // ============================================================
 
 const DB_NAME = 'FertilizerAppDB';
 const DB_VERSION = 2;
 const STORE_NAME = 'contracts';
-const PRODUCT_STORE = 'products';
 const SETTINGS_KEY = 'agri_shop_settings';
 const FB_KEY = 'agri_firebase_config';
+const SHOP_SETTINGS_DOC_ID = '_SHOP_SETTINGS_';
 
 const DEFAULT_FB_CONFIG = {
   apiKey: "AIzaSyBmSrnYfILpm9HwGD-JgjNMRSuyOXi1LTc",
@@ -19,33 +19,34 @@ const DEFAULT_FB_CONFIG = {
   measurementId: "G-GS81CJXCJ2"
 };
 
-const DEFAULT_PRODUCTS = [
-  { id: 'p_151515', formula: '15-15-15 (เสมอ)', defaultPrice: 950, stock: 50, unit: 'กระสอบ' },
-  { id: 'p_4600',   formula: '46-0-0 (ยูเรีย)', defaultPrice: 820, stock: 50, unit: 'กระสอบ' },
-  { id: 'p_16200',  formula: '16-20-0 (นาดำ/นาหว่าน)', defaultPrice: 880, stock: 50, unit: 'กระสอบ' },
-  { id: 'p_0060',   formula: '0-0-60 (เร่งหัว/หวาน)', defaultPrice: 900, stock: 30, unit: 'กระสอบ' },
-  { id: 'p_2100',   formula: '21-0-0 (แอมโมเนียม)', defaultPrice: 550, stock: 40, unit: 'กระสอบ' },
-  { id: 'p_18460',  formula: '18-46-0 (ไดแอมโมเนียม)', defaultPrice: 1150, stock: 30, unit: 'กระสอบ' }
+const DEFAULT_DRIVE_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbwio0FcniWd3NKtKxjqCtdVoh0RttEUpYff4enOLvQ0C_poa_UZfZT2-0kbLwbT0-PcjA/exec';
+
+const COMMON_FORMULAS = [
+  '15-15-15 (เสมอ)',
+  '46-0-0 (ยูเรีย)',
+  '16-20-0 (นาดำ/นาหว่าน)',
+  '0-0-60 (เร่งหัว/หวาน)',
+  '21-0-0 (แอมโมเนียม)',
+  '18-46-0 (ไดแอมโมเนียม)',
+  '16-16-8',
+  '13-13-21'
 ];
 
 let db = null;
 let allContracts = [];
 let contracts = [];
-let allProducts = [];
-let products = [];
-
-const DEFAULT_DRIVE_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbwio0FcniWd3NKtKxjqCtdVoh0RttEUpYff4enOLvQ0C_poa_UZfZT2-0kbLwbT0-PcjA/exec';
 
 let shopSettings = {
   name: 'ร้านเกษตรพัฒนาพาณิชย์',
-  address: '123 หมู่ 4 ต.หนองบัว อ.เมือง จ.บุรีรัมย์ โทร. 081-234-5678',
+  address: '123 หมู่ 4 ต.หนองบัว อ.เมือง จ.บุรีรัมย์',
+  phone: '081-234-5678',
   defaultInterestRate: 0,
   defaultLateFeeType: 'none',
   defaultLateFeeValue: 0,
-  trackStock: true,
   driveScriptUrl: DEFAULT_DRIVE_SCRIPT_URL,
   driveFolderName: 'ระบบสินเชื่อปุ๋ยเกษตร',
-  autoDriveSync: true
+  autoDriveSync: true,
+  updatedAt: null
 };
 
 // ---------- IndexedDB ----------
@@ -59,9 +60,6 @@ function initDB() {
         if (!database.objectStoreNames.contains(STORE_NAME)) {
           database.createObjectStore(STORE_NAME, { keyPath: 'id' });
         }
-        if (!database.objectStoreNames.contains(PRODUCT_STORE)) {
-          database.createObjectStore(PRODUCT_STORE, { keyPath: 'id' });
-        }
       };
       req.onsuccess = function(e) { db = e.target.result; resolve(db); };
       req.onerror = function(err) { console.error('DB Error', err); resolve(null); };
@@ -71,12 +69,7 @@ function initDB() {
 
 function rebuildContracts() {
   allContracts.sort(function(a, b) { return new Date(b.createdAt) - new Date(a.createdAt); });
-  contracts = allContracts.filter(function(c) { return !c.deleted; });
-}
-
-function rebuildProducts() {
-  allProducts.sort(function(a, b) { return (a.formula || '').localeCompare(b.formula || '', 'th'); });
-  products = allProducts.filter(function(p) { return !p.deleted; });
+  contracts = allContracts.filter(function(c) { return !c.deleted && !c.isShopSettings && c.id !== SHOP_SETTINGS_DOC_ID; });
 }
 
 function loadContracts() {
@@ -84,7 +77,7 @@ function loadContracts() {
     if (!db) return resolve();
     const req = db.transaction(STORE_NAME, 'readonly').objectStore(STORE_NAME).getAll();
     req.onsuccess = function() {
-      allContracts = req.result || [];
+      allContracts = (req.result || []).filter(function(c) { return c && c.id !== SHOP_SETTINGS_DOC_ID && !c.isShopSettings; });
       allContracts.forEach(function(c) {
         if (!c.updatedAt) c.updatedAt = c.createdAt;
         if (!Array.isArray(c.payments)) c.payments = [];
@@ -105,58 +98,7 @@ function saveContractDB(contract) {
   });
 }
 
-function loadProducts() {
-  return new Promise(async function(resolve) {
-    if (!db) return resolve();
-    const req = db.transaction(PRODUCT_STORE, 'readonly').objectStore(PRODUCT_STORE).getAll();
-    req.onsuccess = async function() {
-      allProducts = req.result || [];
-      if (allProducts.length === 0) {
-        const now = new Date().toISOString();
-        for (const p of DEFAULT_PRODUCTS) {
-          const rec = Object.assign({}, p, { updatedAt: now });
-          allProducts.push(rec);
-          await saveProductDB(rec);
-        }
-      }
-      rebuildProducts();
-      resolve();
-    };
-    req.onerror = function() { resolve(); };
-  });
-}
-
-function saveProductDB(product) {
-  return new Promise(function(resolve) {
-    if (!db) return resolve(false);
-    const req = db.transaction(PRODUCT_STORE, 'readwrite').objectStore(PRODUCT_STORE).put(product);
-    req.onsuccess = function() { resolve(true); };
-    req.onerror = function() { resolve(false); };
-  });
-}
-
-// Adjust stock by delta (negative = deduct, positive = restore)
-async function adjustStockForItems(items, sign) {
-  if (!shopSettings.trackStock || !Array.isArray(items)) return;
-  const now = new Date().toISOString();
-  for (const it of items) {
-    const qty = parseFloat(it.bags) || 0;
-    if (qty <= 0) continue;
-    const prod = products.find(function(p) {
-      return (it.productId && p.id === it.productId) ||
-             (p.formula && it.formula && p.formula.trim().toLowerCase() === it.formula.trim().toLowerCase());
-    });
-    if (prod) {
-      prod.stock = Math.max(0, Math.round(((parseFloat(prod.stock) || 0) + sign * qty) * 100) / 100);
-      prod.updatedAt = now;
-      await saveProductDB(prod);
-      pushProductCloud(prod);
-    }
-  }
-  rebuildProducts();
-}
-
-// ---------- Settings ----------
+// ---------- Settings (Local + Cloud Synced) ----------
 
 function loadSettings() {
   try {
@@ -164,14 +106,27 @@ function loadSettings() {
     if (saved) shopSettings = Object.assign(shopSettings, JSON.parse(saved));
   } catch (e) {}
   if (!shopSettings.driveScriptUrl) shopSettings.driveScriptUrl = DEFAULT_DRIVE_SCRIPT_URL;
-  const el = document.getElementById('shopNameDisplay');
-  if (el) el.innerText = shopSettings.name;
+  applyShopHeaderUI();
 }
 
-function persistSettings() {
-  try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(shopSettings)); } catch (e) {}
+function applyShopHeaderUI() {
   const el = document.getElementById('shopNameDisplay');
-  if (el) el.innerText = shopSettings.name;
+  if (el) el.innerText = shopSettings.name + (shopSettings.phone ? ' • ' + shopSettings.phone : '');
+}
+
+function persistSettings(syncToCloud) {
+  shopSettings.updatedAt = new Date().toISOString();
+  try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(shopSettings)); } catch (e) {}
+  applyShopHeaderUI();
+  if (syncToCloud !== false) pushSettingsCloud();
+}
+
+function formatShopContactLine(shop) {
+  const s = shop || shopSettings;
+  const parts = [];
+  if (s.address) parts.push(s.address);
+  if (s.phone && (!s.address || s.address.indexOf(s.phone) === -1)) parts.push('โทร. ' + s.phone);
+  return parts.join('  ');
 }
 
 // ---------- Firebase Cloud Sync ----------
@@ -241,6 +196,32 @@ function cloudErrText(e) {
   return (e && e.message) ? e.message : 'เกิดข้อผิดพลาด';
 }
 
+async function pushSettingsCloud() {
+  if (!fsdb || !cloudUser) return false;
+  try {
+    const payload = {
+      id: SHOP_SETTINGS_DOC_ID,
+      isShopSettings: true,
+      deleted: true, // ensures legacy clients ignore this doc
+      name: shopSettings.name || '',
+      address: shopSettings.address || '',
+      phone: shopSettings.phone || '',
+      defaultInterestRate: shopSettings.defaultInterestRate || 0,
+      defaultLateFeeType: shopSettings.defaultLateFeeType || 'none',
+      defaultLateFeeValue: shopSettings.defaultLateFeeValue || 0,
+      driveScriptUrl: shopSettings.driveScriptUrl || DEFAULT_DRIVE_SCRIPT_URL,
+      driveFolderName: shopSettings.driveFolderName || 'ระบบสินเชื่อปุ๋ยเกษตร',
+      autoDriveSync: !!shopSettings.autoDriveSync,
+      updatedAt: shopSettings.updatedAt || new Date().toISOString()
+    };
+    await fsdb.collection('contracts').doc(SHOP_SETTINGS_DOC_ID).set(payload);
+    return true;
+  } catch (e) {
+    console.error('pushSettingsCloud', e);
+    return false;
+  }
+}
+
 async function cloudPush(c) {
   if (!fsdb || !cloudUser) return false;
   try {
@@ -277,17 +258,6 @@ async function cloudPush(c) {
   }
 }
 
-async function pushProductCloud(p) {
-  if (!fsdb || !cloudUser) return false;
-  try {
-    await fsdb.collection('products').doc(p.id).set(JSON.parse(JSON.stringify(p)));
-    return true;
-  } catch (e) {
-    console.error('pushProductCloud', e);
-    return false;
-  }
-}
-
 function pushAndUpdate(c) {
   if (!fsdb || !cloudUser) return;
   setCloudState('syncing');
@@ -315,10 +285,43 @@ async function syncAll() {
   if (!fsdb || !cloudUser) return;
   setCloudState('syncing');
   try {
-    // 1. Sync contracts
     const snap = await fsdb.collection('contracts').get();
     const cloudMap = {};
-    snap.forEach(function(d) { cloudMap[d.id] = d.data(); });
+    let cloudSettingsDoc = null;
+    snap.forEach(function(d) {
+      const data = d.data();
+      if (d.id === SHOP_SETTINGS_DOC_ID || (data && data.isShopSettings)) {
+        cloudSettingsDoc = data;
+      } else {
+        cloudMap[d.id] = data;
+      }
+    });
+
+    // 1. Sync Shop Settings (name, address, phone, defaults, Drive URL)
+    if (cloudSettingsDoc) {
+      const cloudTime = new Date(cloudSettingsDoc.updatedAt || 0).getTime();
+      const localTime = new Date(shopSettings.updatedAt || 0).getTime();
+      if (cloudTime > localTime) {
+        shopSettings.name = cloudSettingsDoc.name || shopSettings.name;
+        shopSettings.address = cloudSettingsDoc.address != null ? cloudSettingsDoc.address : shopSettings.address;
+        shopSettings.phone = cloudSettingsDoc.phone != null ? cloudSettingsDoc.phone : shopSettings.phone;
+        shopSettings.defaultInterestRate = cloudSettingsDoc.defaultInterestRate || 0;
+        shopSettings.defaultLateFeeType = cloudSettingsDoc.defaultLateFeeType || 'none';
+        shopSettings.defaultLateFeeValue = cloudSettingsDoc.defaultLateFeeValue || 0;
+        if (cloudSettingsDoc.driveScriptUrl) shopSettings.driveScriptUrl = cloudSettingsDoc.driveScriptUrl;
+        if (cloudSettingsDoc.driveFolderName) shopSettings.driveFolderName = cloudSettingsDoc.driveFolderName;
+        if (typeof cloudSettingsDoc.autoDriveSync === 'boolean') shopSettings.autoDriveSync = cloudSettingsDoc.autoDriveSync;
+        shopSettings.updatedAt = cloudSettingsDoc.updatedAt;
+        try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(shopSettings)); } catch (e) {}
+        applyShopHeaderUI();
+      } else if (localTime > cloudTime) {
+        await pushSettingsCloud();
+      }
+    } else if (shopSettings.updatedAt) {
+      await pushSettingsCloud();
+    }
+
+    // 2. Sync Contracts
     const localMap = {};
     allContracts.forEach(function(c) { localMap[c.id] = c; });
 
@@ -344,31 +347,6 @@ async function syncAll() {
       }
     }
 
-    // 2. Sync products (best effort — Firestore rules might not include products yet)
-    try {
-      const pSnap = await fsdb.collection('products').get();
-      const cpMap = {};
-      pSnap.forEach(function(d) { cpMap[d.id] = d.data(); });
-      const lpMap = {};
-      allProducts.forEach(function(p) { lpMap[p.id] = p; });
-      for (const id in cpMap) {
-        const cp = cpMap[id], lp = lpMap[id];
-        if (!lp) { allProducts.push(cp); await saveProductDB(cp); }
-        else if (new Date(cp.updatedAt || 0) > new Date(lp.updatedAt || 0)) {
-          Object.assign(lp, cp); await saveProductDB(lp);
-        }
-      }
-      for (const lp of allProducts) {
-        const cp = cpMap[lp.id];
-        if (!cp || new Date(lp.updatedAt || 0) > new Date(cp.updatedAt || 0)) {
-          await pushProductCloud(lp);
-        }
-      }
-      rebuildProducts();
-    } catch (pe) {
-      console.warn('Product cloud sync skipped:', pe.message || pe);
-    }
-
     if (typeof refreshAllViews === 'function') refreshAllViews();
     if (!failed) setCloudState('ok');
   } catch (e) {
@@ -380,7 +358,7 @@ async function syncAll() {
 async function cloudSyncNow() {
   if (!cloudUser) { showToast('ยังไม่ได้เข้าสู่ระบบคลาวด์', 'warning'); return; }
   await syncAll();
-  showToast(cloudErr ? 'ซิงค์ไม่สำเร็จ' : 'ซิงค์เรียบร้อย', cloudErr ? 'error' : 'success');
+  showToast(cloudErr ? 'ซิงค์ไม่สำเร็จ' : 'ซิงค์ข้อมูลและข้อมูลร้านเรียบร้อย', cloudErr ? 'error' : 'success');
 }
 
 async function cloudLogin() {

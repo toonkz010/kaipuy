@@ -170,27 +170,59 @@ function thaiBahtText(amount) {
   return intTxt + 'บาท' + (parts[1] === '00' ? 'ถ้วน' : decTxt + 'สตางค์');
 }
 
-// ---------- OCR Helpers ----------
+// ---------- On-Device AI / OCR Helpers (100% Local — Zero Data Leak) ----------
+
+function fixOcrDigitConfusions(s) {
+  return String(s || '')
+    .replace(/[OoQq]/g, '0')
+    .replace(/[Il|!]/g, '1')
+    .replace(/[Zz]/g, '2')
+    .replace(/[Ss]/g, '5')
+    .replace(/[Bb]/g, '8');
+}
 
 function findCitizenId(raw) {
   const lines = raw.split(/\r?\n/);
   const cands = [];
   lines.forEach(function(l) {
-    const d = l.replace(/\D/g, '');
-    for (let i = 0; i + 13 <= d.length; i++) cands.push(d.substr(i, 13));
+    const d1 = l.replace(/\D/g, '');
+    for (let i = 0; i + 13 <= d1.length; i++) cands.push(d1.substr(i, 13));
+    const d2 = fixOcrDigitConfusions(l).replace(/\D/g, '');
+    for (let i = 0; i + 13 <= d2.length; i++) cands.push(d2.substr(i, 13));
   });
   const valid = cands.find(isValidCid);
   if (valid) return { id: valid, valid: true };
+
   const whole = raw.replace(/\D/g, '');
   for (let i = 0; i + 13 <= whole.length; i++) {
     const c = whole.substr(i, 13);
     if (isValidCid(c)) return { id: c, valid: true };
   }
-  const line13 = lines.map(function(l) { return l.replace(/\D/g, ''); }).find(function(d) { return d.length === 13; });
+  const line13 = lines
+    .map(function(l) { return fixOcrDigitConfusions(l).replace(/\D/g, ''); })
+    .find(function(d) { return d.length === 13; });
   if (line13) return { id: line13, valid: false };
   return null;
 }
 
+// Pass 1: Soft high-contrast grayscale (preserves thin Thai vowels & tone marks)
+function preprocessForThaiText(img) {
+  const maxDim = 2000;
+  let w = img.width, h = img.height;
+  const scale = Math.min(1.5, maxDim / Math.max(w, h));
+  w = Math.round(w * scale);
+  h = Math.round(h * scale);
+
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  ctx.filter = 'grayscale(100%) contrast(145%) brightness(106%)';
+  ctx.drawImage(img, 0, 0, w, h);
+  return canvas;
+}
+
+// Pass 2: Otsu binarization (crisp digits for 13-digit Citizen ID)
 function preprocessForOcr(img) {
   const maxDim = 1800;
   let w = img.width, h = img.height;
@@ -243,6 +275,15 @@ function preprocessForOcr(img) {
   return canvas;
 }
 
+function normalizeThaiTitle(t) {
+  if (/^(น\.ส\.|นาวสาว|นางสว|นางสาว)$/.test(t)) return 'นางสาว';
+  if (/^(นาบ|นาย)$/.test(t)) return 'นาย';
+  if (/^(นาง)$/.test(t)) return 'นาง';
+  if (/^(ด\.ช\.|เด็กชาย)$/.test(t)) return 'เด็กชาย';
+  if (/^(ด\.ญ\.|เด็กหญิง)$/.test(t)) return 'เด็กหญิง';
+  return t;
+}
+
 function parseIdCardText(raw) {
   const out = { citizenId: null, citizenIdValid: false, name: '', address: '' };
   if (!raw) return out;
@@ -257,31 +298,42 @@ function parseIdCardText(raw) {
     .map(function(l) { return l.replace(/[^ก-๙0-9a-zA-Z\s\/\.\-]/g, ' ').replace(/\s+/g, ' ').trim(); })
     .filter(function(l) { return l.length > 2; });
 
-  const TITLE_PATTERN = /(นาย|นางสาว|นาง|น\.ส\.|เด็กชาย|เด็กหญิง|ด\.ช\.|ด\.ญ\.)\s*([ก-๙]+)\s+([ก-๙]+)/;
+  const TITLE_PATTERN = /(นางสาว|นาวสาว|นางสว|น\.ส\.|นาย|นาบ|นาง|เด็กชาย|เด็กหญิง|ด\.ช\.|ด\.ญ\.)\s*([ก-๙]{2,})\s+([ก-๙]{2,})/;
   for (const line of rawLines) {
     const match = line.match(TITLE_PATTERN);
     if (match) {
-      out.name = (match[1] + ' ' + match[2] + ' ' + match[3]).trim();
+      out.name = (normalizeThaiTitle(match[1]) + ' ' + match[2] + ' ' + match[3]).trim();
       break;
     }
   }
 
   if (!out.name) {
-    const nameIndex = rawLines.findIndex(function(l) { return /ชื่อ|Name/i.test(l); });
-    if (nameIndex !== -1 && rawLines[nameIndex + 1]) {
-      const candidate = rawLines[nameIndex + 1].replace(/[a-zA-Z]/g, '').trim();
-      if (candidate.length > 3) out.name = candidate;
+    const nameIndex = rawLines.findIndex(function(l) { return /ชื่อตัว|ชื่อสกุล|ชื่อ|Name/i.test(l); });
+    if (nameIndex !== -1) {
+      for (let k = nameIndex; k <= Math.min(rawLines.length - 1, nameIndex + 2); k++) {
+        const cleaned = rawLines[k].replace(/ชื่อตัวและชื่อสกุล|ชื่อตัว|ชื่อสกุล|ชื่อ|Name|Last/gi, '').replace(/[a-zA-Z0-9]/g, '').replace(/\s+/g, ' ').trim();
+        const m2 = cleaned.match(TITLE_PATTERN);
+        if (m2) {
+          out.name = (normalizeThaiTitle(m2[1]) + ' ' + m2[2] + ' ' + m2[3]).trim();
+          break;
+        }
+        if (k > nameIndex && cleaned.split(' ').length >= 2 && cleaned.length > 5) {
+          out.name = cleaned;
+          break;
+        }
+      }
     }
   }
 
   const joinedText = rawLines.join(' ');
-  const addrMatch = joinedText.match(/(?:ที่อยู่|ที่อยู|Address)?\s*(\d+[\d\/\sก-๙\.\-]+(?:หมู่ที่|หมู่|ต\.|ตำบล|อ\.|อำเภอ|จ\.|จังหวัด)[\d\sก-๙\.\-]+)/);
+  const addrMatch = joinedText.match(/(?:ที่อยู่|ที่อยู|Address)?\s*(\d+[\d\/\sก-๙\.\-]+(?:หมู่ที่|หมู่|ม\.|ต\.|ตำบล|แขวง|อ\.|อำเภอ|เขต|จ\.|จังหวัด)[\d\sก-๙\.\-]+)/);
   if (addrMatch && addrMatch[1]) {
     const cleanAddr = addrMatch[1]
       .replace(/[A-Za-z]/g, '')
-      .replace(/(วันที่|เกิด|หมดอายุ|Date|Issue|Expiry).*/, '')
+      .replace(/(วันออกบัตร|วันบัตรหมดอายุ|วันที่|เกิด|หมดอายุ|เจ้าพนักงาน|Date|Issue|Expiry).*/, '')
+      .replace(/\s+/g, ' ')
       .trim();
-    if (cleanAddr.length > 10) out.address = cleanAddr;
+    if (cleanAddr.length > 8) out.address = cleanAddr;
   }
 
   return out;

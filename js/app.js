@@ -1,14 +1,16 @@
 // ============================================================
-// js/app.js — Main Application Logic (Contracts, Payments, Stock, Dashboard)
+// js/app.js — Main Application Logic (v6: Contracts, Payments, On-Device AI OCR, Auto-Backup)
 // ============================================================
+
+const FORM_DRAFT_KEY = 'agri_form_draft_v6';
 
 let cardPhotoBase64 = null;
 let pickupPhotoBase64 = null;
 let cardOcrCanvas = null;
+let cardOcrTextCanvas = null;
 let editingContractId = null;
 let currentFilterStatus = 'ALL';
 let activePaymentContractId = null;
-let editingProductId = null;
 let deferredPwaPrompt = null;
 
 // ---------- Initialization ----------
@@ -16,20 +18,28 @@ let deferredPwaPrompt = null;
 window.addEventListener('DOMContentLoaded', async function() {
   loadSettings();
   await initDB();
-  await loadProducts();
   await loadContracts();
   initSignaturePad();
   initFirebase();
   registerPwa();
 
   applyDefaultFinancialsToForm();
-  addFertilizerRow();
   setDefaultDueDate();
+  if (!restoreFormDraft()) {
+    addFertilizerRow();
+  }
 
   ['citizenId', 'customerName', 'customerAddress'].forEach(function(id) {
     const el = document.getElementById(id);
     if (el) el.addEventListener('input', function(e) { e.target.classList.remove('ocr-filled'); });
   });
+
+  // บันทึกร่างฟอร์มอัตโนมัติทุกครั้งที่พิมพ์
+  const formRoot = document.getElementById('tabForm');
+  if (formRoot) {
+    formRoot.addEventListener('input', scheduleSaveFormDraft);
+    formRoot.addEventListener('change', scheduleSaveFormDraft);
+  }
 
   refreshAllViews();
 });
@@ -51,7 +61,7 @@ function applyDefaultFinancialsToForm() {
 
 function registerPwa() {
   if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
-    navigator.serviceWorker.register('./sw.js?v=5').then(function(reg) {
+    navigator.serviceWorker.register('./sw.js?v=6').then(function(reg) {
       if (reg && reg.update) reg.update();
     }).catch(function() {});
     let reloaded = false;
@@ -80,12 +90,10 @@ async function installPwa() {
 
 function refreshAllViews() {
   rebuildContracts();
-  rebuildProducts();
   updateDashboard();
   updateCustomerCountBadge();
   updateDrivePill();
   if (!document.getElementById('tabCustomers').classList.contains('hidden')) renderCustomerList();
-  if (!document.getElementById('tabStock').classList.contains('hidden')) renderStockList();
   if (!document.getElementById('contractFilterModal').classList.contains('hidden')) renderFilteredContracts();
   if (activePaymentContractId && !document.getElementById('paymentModal').classList.contains('hidden')) {
     renderPaymentModalBody();
@@ -104,7 +112,83 @@ function updateDrivePill() {
   }
 }
 
-// ---------- Photos & OCR ----------
+// ---------- Auto-Save Form Draft ----------
+
+let draftTimer = null;
+function scheduleSaveFormDraft() {
+  if (editingContractId) return;
+  clearTimeout(draftTimer);
+  draftTimer = setTimeout(saveFormDraft, 400);
+}
+
+function saveFormDraft() {
+  if (editingContractId) return;
+  try {
+    const items = [];
+    document.querySelectorAll('.fertilizer-item-row').forEach(function(row) {
+      items.push({
+        formula: row.querySelector('.formula-input').value || '',
+        bags: row.querySelector('.bags-input').value || '',
+        price: row.querySelector('.price-input').value || ''
+      });
+    });
+    const draft = {
+      citizenId: document.getElementById('citizenId').value || '',
+      customerName: document.getElementById('customerName').value || '',
+      customerPhone: document.getElementById('customerPhone').value || '',
+      customerAddress: document.getElementById('customerAddress').value || '',
+      dueDate: document.getElementById('dueDate').value || '',
+      notes: document.getElementById('contractNotes').value || '',
+      discount: document.getElementById('contractDiscount').value || '',
+      interestRate: document.getElementById('interestRateInput').value || '',
+      interestMonths: document.getElementById('interestMonthsInput').value || '',
+      lateFeeType: document.getElementById('lateFeeTypeInput').value || 'none',
+      lateFeeValue: document.getElementById('lateFeeValueInput').value || '',
+      items: items
+    };
+    const hasAny = draft.citizenId || draft.customerName || draft.customerPhone || draft.customerAddress ||
+      items.some(function(i) { return i.formula || i.bags || i.price; });
+    if (hasAny) localStorage.setItem(FORM_DRAFT_KEY, JSON.stringify(draft));
+    else localStorage.removeItem(FORM_DRAFT_KEY);
+  } catch (e) {}
+}
+
+function restoreFormDraft() {
+  try {
+    const raw = localStorage.getItem(FORM_DRAFT_KEY);
+    if (!raw) return false;
+    const d = JSON.parse(raw);
+    if (!d) return false;
+    document.getElementById('citizenId').value = d.citizenId || '';
+    document.getElementById('customerName').value = d.customerName || '';
+    document.getElementById('customerPhone').value = d.customerPhone || '';
+    document.getElementById('customerAddress').value = d.customerAddress || '';
+    if (d.dueDate) document.getElementById('dueDate').value = d.dueDate;
+    document.getElementById('contractNotes').value = d.notes || '';
+    document.getElementById('contractDiscount').value = d.discount || '';
+    if (d.interestRate !== '') document.getElementById('interestRateInput').value = d.interestRate;
+    if (d.interestMonths !== '') document.getElementById('interestMonthsInput').value = d.interestMonths;
+    if (d.lateFeeType) document.getElementById('lateFeeTypeInput').value = d.lateFeeType;
+    if (d.lateFeeValue !== '') document.getElementById('lateFeeValueInput').value = d.lateFeeValue;
+    onLateFeeTypeChange();
+    document.getElementById('fertilizerItemsList').innerHTML = '';
+    if (Array.isArray(d.items) && d.items.length > 0) {
+      d.items.forEach(function(it) { addFertilizerRow(it); });
+    } else {
+      addFertilizerRow();
+    }
+    calculateTotals();
+    return true;
+  } catch (e) {
+    return false;
+  }
+}
+
+function clearFormDraft() {
+  try { localStorage.removeItem(FORM_DRAFT_KEY); } catch (e) {}
+}
+
+// ---------- Photos & On-Device AI / OCR (100% Local — Zero Data Leak) ----------
 
 function triggerPhoto(type) {
   document.getElementById(type === 'card' ? 'cardPhotoInput' : 'pickupPhotoInput').click();
@@ -143,18 +227,22 @@ function handleImage(event, type) {
   reader.onload = function(e) {
     const img = new Image();
     img.onload = function() {
-      const stored = resizeToDataUrl(img, 900, 0.78);
+      const stored = resizeToDataUrl(img, 1100, 0.82);
       if (type === 'card') {
         cardPhotoBase64 = stored;
         setCardPreview(stored);
+        cardOcrTextCanvas = preprocessForThaiText(img);
         cardOcrCanvas = preprocessForOcr(img);
         document.getElementById('ocrPanel').classList.remove('hidden');
         document.getElementById('ocrResultMsg').innerHTML = '';
+        showToast('บันทึกรูปบัตรแล้ว กำลังสแกนด้วย AI ในเครื่อง...', 'info');
+        // สแกนบัตรอัตโนมัติในเครื่องทันที (ไม่ส่งรูปไปเซิร์ฟเวอร์ภายนอก)
+        runCardOcr();
       } else {
         pickupPhotoBase64 = stored;
         setPickupPreview(stored);
+        showToast('บันทึกรูปตอนรับปุ๋ยแล้ว');
       }
-      showToast('บันทึกรูปภาพแล้ว');
     };
     img.src = e.target.result;
   };
@@ -165,11 +253,11 @@ function handleImage(event, type) {
 let ocrWorker = null;
 function setOcrProgress(m) {
   const map = {
-    'loading tesseract core': 'กำลังโหลดตัวอ่าน OCR...',
-    'initializing tesseract': 'เตรียมระบบ...',
-    'loading language traineddata': 'กำลังโหลดข้อมูลภาษาไทย (ครั้งแรกเท่านั้น)...',
-    'initializing api': 'เตรียมระบบ...',
-    'recognizing text': 'กำลังอ่านข้อความจากบัตร...'
+    'loading tesseract core': 'กำลังโหลด AI อ่านบัตรในเครื่อง...',
+    'initializing tesseract': 'เตรียมระบบ AI...',
+    'loading language traineddata': 'กำลังโหลดโมเดลภาษาไทยลงเครื่อง (ครั้งแรกเท่านั้น)...',
+    'initializing api': 'เตรียมระบบ AI...',
+    'recognizing text': 'AI กำลังอ่านข้อมูลจากบัตร (ทำงานในเครื่อง 100%)...'
   };
   const pct = Math.round((m.progress || 0) * 100);
   document.getElementById('ocrStatus').innerText = (map[m.status] || m.status) + ' ' + pct + '%';
@@ -191,8 +279,8 @@ function setOcrField(id, val) {
 }
 
 async function runCardOcr() {
-  if (!cardOcrCanvas) { showToast('กรุณาถ่ายรูปบัตรก่อน', 'warning'); return; }
-  if (typeof Tesseract === 'undefined') { showToast('โหลดตัวอ่าน OCR ไม่สำเร็จ (ต้องต่อเน็ต)', 'error'); return; }
+  if (!cardOcrCanvas && !cardOcrTextCanvas) { showToast('กรุณาถ่ายรูปบัตรก่อน', 'warning'); return; }
+  if (typeof Tesseract === 'undefined') { showToast('โหลดโมเดล AI ไม่สำเร็จ (ต้องต่อเน็ตครั้งแรก)', 'error'); return; }
   const btn = document.getElementById('ocrBtn');
   const wrap = document.getElementById('ocrProgressWrap');
   const msg = document.getElementById('ocrResultMsg');
@@ -202,26 +290,42 @@ async function runCardOcr() {
   document.getElementById('ocrBar').style.width = '0%';
   try {
     const worker = await getOcrWorker();
-    const res = await worker.recognize(cardOcrCanvas);
-    const p = parseIdCardText(res.data.text || '');
+    // Pass 1: Grayscale คอนทราสต์สูง (เก็บสระและวรรณยุกต์ภาษาไทยได้แม่นยำกว่า)
+    const res1 = await worker.recognize(cardOcrTextCanvas || cardOcrCanvas);
+    const p1 = parseIdCardText(res1.data.text || '');
+
+    // Pass 2: ถ้ายังไม่ได้เลขบัตรที่ถูกต้อง หรือยังขาดชื่อ/ที่อยู่ ให้สแกนซ้ำด้วยภาพขาวดำ Otsu
+    let p2 = { citizenId: null, citizenIdValid: false, name: '', address: '' };
+    if (!p1.citizenIdValid || !p1.name || !p1.address) {
+      const res2 = await worker.recognize(cardOcrCanvas || cardOcrTextCanvas);
+      p2 = parseIdCardText(res2.data.text || '');
+    }
+
+    const bestCid = p1.citizenIdValid ? p1.citizenId : (p2.citizenIdValid ? p2.citizenId : (p1.citizenId || p2.citizenId));
+    const bestCidValid = !!(p1.citizenIdValid || p2.citizenIdValid);
+    const bestName = p1.name || p2.name;
+    const bestAddr = (p1.address && p1.address.length >= (p2.address || '').length) ? p1.address : (p2.address || '');
+
     const found = [];
-    if (p.citizenId) {
+    if (bestCid) {
       const el = document.getElementById('citizenId');
-      el.value = formatCid(p.citizenId);
+      el.value = formatCid(bestCid);
       el.classList.add('ocr-filled');
       await onCitizenIdInput(el);
-      found.push('เลขบัตร ' + (p.citizenIdValid ? '✓ ผ่านการตรวจสอบ' : '⚠ ตัวเลขอาจผิด'));
+      found.push('เลขบัตร ' + (bestCidValid ? '✓ ผ่านการตรวจสอบ' : '⚠ เช็กตัวเลข'));
     }
-    if (p.name) { setOcrField('customerName', p.name); found.push('ชื่อ'); }
-    if (p.address) { setOcrField('customerAddress', p.address); found.push('ที่อยู่'); }
+    if (bestName) { setOcrField('customerName', bestName); found.push('ชื่อ-นามสกุล'); }
+    if (bestAddr) { setOcrField('customerAddress', bestAddr); found.push('ที่อยู่'); }
+    scheduleSaveFormDraft();
+
     if (found.length === 0) {
-      msg.innerHTML = '<span class="text-red-600">อ่านข้อมูลไม่ได้ แนะนำวางบัตรแนวราบ แสงสว่างสม่ำเสมอ หรือกรอกด้วยตนเอง</span>';
+      msg.innerHTML = '<span class="text-red-600">อ่านข้อมูลไม่ชัดเจน แนะนำถ่ายบัตรให้ตรงและสว่าง หรือกรอกด้วยตนเอง</span>';
     } else {
-      msg.innerHTML = '<span class="text-emerald-700 font-bold">อ่านได้: ' + esc(found.join(' • ')) + '</span> <span class="text-amber-600">— ตรวจทานช่องสีเหลืองก่อนบันทึก</span>';
+      msg.innerHTML = '<span class="text-emerald-700 font-bold">AI อ่านได้: ' + esc(found.join(' • ')) + '</span> <span class="text-amber-600">— ตรวจทานช่องสีเหลืองก่อนบันทึก</span>';
     }
   } catch (e) {
     console.error(e);
-    msg.innerHTML = '<span class="text-red-600">OCR ผิดพลาด: ' + esc(e.message || e) + '</span>';
+    msg.innerHTML = '<span class="text-red-600">AI อ่านบัตรผิดพลาด: ' + esc(e.message || e) + '</span>';
   } finally {
     btn.disabled = false;
     wrap.classList.add('hidden');
@@ -272,8 +376,8 @@ function addFertilizerRow(prefill) {
   const container = document.getElementById('fertilizerItemsList');
   const rowId = 'row_' + Date.now() + '_' + Math.random().toString(36).substr(2, 4);
   let optionsHtml = '';
-  products.forEach(function(p) {
-    optionsHtml += '<option value="' + esc(p.formula) + '">' + esc(p.formula) + ' (฿' + money(p.defaultPrice) + ' | คงเหลือ ' + money(p.stock) + ')</option>';
+  COMMON_FORMULAS.forEach(function(f) {
+    optionsHtml += '<option value="' + esc(f) + '">' + esc(f) + '</option>';
   });
 
   const formulaVal = prefill && prefill.formula ? esc(prefill.formula) : '';
@@ -283,10 +387,7 @@ function addFertilizerRow(prefill) {
   const rowHtml =
     '<div id="' + rowId + '" class="fertilizer-item-row bg-slate-50 border border-slate-200 rounded-xl p-3 relative space-y-2">' +
       '<div class="flex items-center justify-between">' +
-        '<div class="flex items-center gap-2">' +
-          '<span class="text-xs font-bold text-slate-700">สูตรปุ๋ย</span>' +
-          '<span class="stock-hint text-[10px] px-1.5 py-0.5 rounded bg-slate-200 text-slate-600 hidden"></span>' +
-        '</div>' +
+        '<span class="text-xs font-bold text-slate-700">สูตรปุ๋ย</span>' +
         '<button type="button" onclick="removeFertilizerRow(\'' + rowId + '\')" class="text-red-500 hover:text-red-700 text-xs">' +
           '<i class="fa-solid fa-trash-can"></i> ลบ' +
         '</button>' +
@@ -294,7 +395,6 @@ function addFertilizerRow(prefill) {
       '<div class="grid grid-cols-1 sm:grid-cols-2 gap-2">' +
         '<div>' +
           '<input type="text" list="formulaList_' + rowId + '" value="' + formulaVal + '" placeholder="เลือกหรือพิมพ์สูตร..."' +
-            ' oninput="onFormulaChange(\'' + rowId + '\')"' +
             ' class="formula-input w-full px-2.5 py-1.5 text-xs border rounded-lg bg-white border-slate-300 focus:outline-none focus:ring-1 focus:ring-emerald-500">' +
           '<datalist id="formulaList_' + rowId + '">' + optionsHtml + '</datalist>' +
         '</div>' +
@@ -314,30 +414,7 @@ function addFertilizerRow(prefill) {
       '</div>' +
     '</div>';
   container.insertAdjacentHTML('beforeend', rowHtml);
-  if (prefill) onFormulaChange(rowId, true);
   calculateTotals();
-}
-
-function onFormulaChange(rowId, keepPrice) {
-  const row = document.getElementById(rowId);
-  if (!row) return;
-  const val = (row.querySelector('.formula-input').value || '').trim().toLowerCase();
-  const hint = row.querySelector('.stock-hint');
-  const priceEl = row.querySelector('.price-input');
-  const match = products.find(function(p) { return (p.formula || '').trim().toLowerCase() === val; });
-  if (match) {
-    row.dataset.productId = match.id;
-    if (!keepPrice && (!priceEl.value || parseFloat(priceEl.value) === 0) && match.defaultPrice > 0) {
-      priceEl.value = match.defaultPrice;
-    }
-    hint.innerText = 'สต็อก: ' + money(match.stock) + ' ' + (match.unit || 'กส.');
-    hint.className = 'stock-hint text-[10px] px-1.5 py-0.5 rounded font-semibold ' +
-      (match.stock <= 5 ? 'bg-red-100 text-red-700' : 'bg-emerald-100 text-emerald-700');
-    calculateTotals();
-  } else {
-    delete row.dataset.productId;
-    hint.classList.add('hidden');
-  }
 }
 
 function removeFertilizerRow(rowId) {
@@ -348,6 +425,7 @@ function removeFertilizerRow(rowId) {
   const el = document.getElementById(rowId);
   if (el) el.remove();
   calculateTotals();
+  scheduleSaveFormDraft();
 }
 
 function autoCalcInterestMonths() {
@@ -428,6 +506,7 @@ function selectSeason(val) {
   }
   document.getElementById('dueDate').value = toLocalISO(due);
   autoCalcInterestMonths();
+  scheduleSaveFormDraft();
 }
 
 function nextContractNo(now) {
@@ -442,10 +521,9 @@ function nextContractNo(now) {
   return no;
 }
 
-// ---------- Save / Edit Contract ----------
+// ---------- Save / Edit Contract (Auto-Backup Every Time) ----------
 
 async function saveContract(mode) {
-  // mode: 'print' | 'pdf' | 'save'
   const citizenId = document.getElementById('citizenId').value.replace(/\D/g, '');
   const customerName = document.getElementById('customerName').value.trim();
   const customerPhone = document.getElementById('customerPhone').value.trim();
@@ -484,7 +562,6 @@ async function saveContract(mode) {
     if (formula && bags > 0) {
       if (price <= 0) missingPrice = true;
       items.push({
-        productId: row.dataset.productId || null,
         formula: formula,
         bags: bags,
         price: price,
@@ -509,14 +586,16 @@ async function saveContract(mode) {
     seller: formSignatures.seller || null,
     witness: formSignatures.witness || null
   };
+  const shopSnapshot = {
+    name: shopSettings.name || '',
+    address: shopSettings.address || '',
+    phone: shopSettings.phone || ''
+  };
 
   let targetContract;
   if (editingContractId) {
     targetContract = allContracts.find(function(x) { return x.id === editingContractId; });
     if (!targetContract) { editingContractId = null; return; }
-    // Restore previous items stock, then deduct new items stock
-    await adjustStockForItems(targetContract.items, +1);
-    await adjustStockForItems(items, -1);
 
     targetContract.updatedAt = nowIso;
     targetContract.customer = { citizenId: citizenId, name: customerName, phone: customerPhone, address: customerAddress };
@@ -535,6 +614,7 @@ async function saveContract(mode) {
     targetContract.cardPhoto = cardPhotoBase64;
     targetContract.pickupPhoto = pickupPhotoBase64;
     targetContract.signatures = sigCopy;
+    targetContract.shop = shopSnapshot;
     targetContract.hasPhotos = !!(cardPhotoBase64 || pickupPhotoBase64 || hasAnySignature(targetContract));
     targetContract.photosSynced = false;
     targetContract.status = computeContractStatus(targetContract);
@@ -542,9 +622,8 @@ async function saveContract(mode) {
     if (targetContract.status !== 'PAID') targetContract.paidAt = null;
 
     await saveContractDB(targetContract);
-    showToast('อัปเดตสัญญา ' + targetContract.contractNo + ' เรียบร้อย');
+    showToast('อัปเดตสัญญา ' + targetContract.contractNo + ' และสำรองข้อมูลอัตโนมัติแล้ว');
   } else {
-    await adjustStockForItems(items, -1);
     targetContract = {
       id: 'c_' + Date.now() + '_' + Math.random().toString(36).substr(2, 4),
       contractNo: nextContractNo(now),
@@ -571,19 +650,22 @@ async function saveContract(mode) {
       signatures: sigCopy,
       hasPhotos: !!(cardPhotoBase64 || pickupPhotoBase64 || sigCopy.buyer || sigCopy.seller || sigCopy.witness),
       photosSynced: false,
-      shop: { name: shopSettings.name, address: shopSettings.address }
+      shop: shopSnapshot
     };
     await saveContractDB(targetContract);
     allContracts.unshift(targetContract);
-    showToast('บันทึกสัญญา ' + targetContract.contractNo + ' สำเร็จแล้ว');
+    showToast('บันทึกสัญญา ' + targetContract.contractNo + ' และสำรองข้อมูลอัตโนมัติแล้ว');
   }
 
+  clearFormDraft();
   refreshAllViews();
   pushAndUpdate(targetContract);
 
-  // Auto-sync to Google Drive in background if enabled
-  if (shopSettings.autoDriveSync && isDriveConfigured()) {
-    syncContractToDrive(targetContract, false);
+  // สำรองไฟล์ PDF + รูป + ไฟล์สำรองฐานข้อมูลขึ้น Google Drive อัตโนมัติทุกครั้ง
+  if (isDriveConfigured()) {
+    syncContractToDrive(targetContract, false).then(function() {
+      autoBackupToDrive();
+    });
   }
 
   if (mode === 'print') {
@@ -622,7 +704,6 @@ async function editContractById(id) {
   document.getElementById('lateFeeValueInput').value = c.lateFeeValue || '';
   onLateFeeTypeChange();
 
-  // Photos
   cardPhotoBase64 = c.cardPhoto || null;
   pickupPhotoBase64 = c.pickupPhoto || null;
   if (cardPhotoBase64) setCardPreview(cardPhotoBase64);
@@ -638,7 +719,6 @@ async function editContractById(id) {
     document.getElementById('pickupBadge').classList.add('hidden');
   }
 
-  // Signatures
   formSignatures = {
     buyer: (c.signatures && c.signatures.buyer) || null,
     seller: (c.signatures && c.signatures.seller) || null,
@@ -646,7 +726,6 @@ async function editContractById(id) {
   };
   renderSignaturePreviews();
 
-  // Items
   document.getElementById('fertilizerItemsList').innerHTML = '';
   (c.items || []).forEach(function(it) { addFertilizerRow(it); });
   if (!c.items || c.items.length === 0) addFertilizerRow();
@@ -661,6 +740,7 @@ function cancelEditContract() {
 
 function resetForm() {
   editingContractId = null;
+  clearFormDraft();
   document.getElementById('editModeBanner').classList.add('hidden');
   document.getElementById('saveMainBtnText').innerText = 'บันทึกและพิมพ์สัญญา (A4)';
 
@@ -675,6 +755,7 @@ function resetForm() {
   cardPhotoBase64 = null;
   pickupPhotoBase64 = null;
   cardOcrCanvas = null;
+  cardOcrTextCanvas = null;
   document.getElementById('ocrPanel').classList.add('hidden');
   document.getElementById('ocrResultMsg').innerHTML = '';
   document.getElementById('cardImagePreview').classList.add('hidden');
@@ -835,39 +916,6 @@ function nativeBrowserPrint() {
   setTimeout(function() { window.print(); }, 200);
 }
 
-async function doPrintHtml(html, onDone) {
-  const printContainer = document.getElementById('printArea');
-  printContainer.innerHTML = html;
-  printContainer.classList.remove('hidden');
-
-  const imgs = Array.from(printContainer.querySelectorAll('img'));
-  await Promise.all(imgs.map(function(img) {
-    if (img.complete) return Promise.resolve();
-    return new Promise(function(res) {
-      img.onload = res;
-      img.onerror = res;
-      setTimeout(res, 1500);
-    });
-  }));
-
-  let finished = false;
-  const done = function() {
-    if (finished) return;
-    finished = true;
-    window.removeEventListener('afterprint', done);
-    if (typeof onDone === 'function') onDone();
-  };
-  window.addEventListener('afterprint', done);
-
-  setTimeout(function() {
-    window.print();
-    window.addEventListener('focus', function onFocusBack() {
-      window.removeEventListener('focus', onFocusBack);
-      setTimeout(done, 500);
-    }, { once: true });
-  }, 250);
-}
-
 function printContractById(id) {
   const c = allContracts.find(function(x) { return x.id === id; });
   if (c) printContractDocument(c, false);
@@ -1006,10 +1054,12 @@ async function submitPayment(printReceipt) {
   pushAndUpdate(c);
   refreshAllViews();
   document.getElementById('payNoteInput').value = '';
-  showToast('บันทึกรับชำระ ฿' + money(amount) + ' เรียบร้อย');
+  showToast('บันทึกรับชำระ ฿' + money(amount) + ' และสำรองข้อมูลอัตโนมัติแล้ว');
 
-  if (shopSettings.autoDriveSync && isDriveConfigured()) {
-    syncReceiptToDrive(c, payment, false);
+  if (isDriveConfigured()) {
+    syncReceiptToDrive(c, payment, false).then(function() {
+      autoBackupToDrive();
+    });
   }
   if (printReceipt) {
     printReceiptDocument(c, payment);
@@ -1026,6 +1076,7 @@ async function deletePayment(contractId, paymentId) {
   c.updatedAt = new Date().toISOString();
   await saveContractDB(c);
   pushAndUpdate(c);
+  if (isDriveConfigured()) autoBackupToDrive();
   refreshAllViews();
   showToast('ลบรายการรับชำระแล้ว');
 }
@@ -1054,20 +1105,20 @@ function uploadReceiptDrive(contractId, paymentId) {
 async function deleteContract(id) {
   const c = allContracts.find(function(x) { return x.id === id; });
   if (!c) return;
-  if (!confirm('ลบสัญญา ' + c.contractNo + ' ของ ' + c.customer.name + '?\n(รูปภาพจะถูกลบ และคืนสต็อกปุ๋ยอัตโนมัติ)')) return;
-  await adjustStockForItems(c.items, +1);
+  if (!confirm('ลบสัญญา ' + c.contractNo + ' ของ ' + c.customer.name + '?\n(รูปบัตรและรูปรับของจะถูกลบด้วย)')) return;
   c.deleted = true;
   c.cardPhoto = null; c.pickupPhoto = null; c.signatures = null; c.hasPhotos = false; c.photosSynced = false;
   c.updatedAt = new Date().toISOString();
   await saveContractDB(c);
   pushAndUpdate(c);
+  if (isDriveConfigured()) autoBackupToDrive();
   refreshAllViews();
   const modal = document.getElementById('customerDetailModal');
   if (!modal.classList.contains('hidden')) {
     if (contracts.some(function(x) { return x.customer.citizenId === c.customer.citizenId; })) openCustomerDetailModal(c.customer.citizenId);
     else closeCustomerModal();
   }
-  showToast('ลบสัญญาและคืนสต็อกแล้ว');
+  showToast('ลบสัญญาแล้ว');
 }
 
 // ---------- Filter Modal & Contract Cards ----------
@@ -1427,128 +1478,11 @@ function updateCustomerCountBadge() {
   else badge.classList.add('hidden');
 }
 
-// ---------- Stock / Product Catalog Tab ----------
-
-function renderStockList() {
-  const container = document.getElementById('stockListContainer');
-  const trackChk = document.getElementById('trackStockToggle');
-  if (trackChk) trackChk.checked = !!shopSettings.trackStock;
-
-  const totalBagsInStock = products.reduce(function(s, p) { return s + (parseFloat(p.stock) || 0); }, 0);
-  const lowCount = products.filter(function(p) { return (parseFloat(p.stock) || 0) <= 10; }).length;
-  document.getElementById('stockTotalSummary').innerText = money(totalBagsInStock) + ' กระสอบ (' + products.length + ' สูตร)';
-  document.getElementById('stockLowSummary').innerText = lowCount > 0 ? 'ใกล้หมด ' + lowCount + ' สูตร' : 'สต็อกปกติ';
-
-  if (products.length === 0) {
-    container.innerHTML = '<div class="bg-white rounded-2xl p-6 text-center text-slate-400 text-xs">ยังไม่มีรายการปุ๋ย</div>';
-    return;
-  }
-
-  let html = '';
-  products.forEach(function(p) {
-    const isLow = (parseFloat(p.stock) || 0) <= 10;
-    html +=
-      '<div class="bg-white rounded-2xl p-3.5 shadow-sm border border-slate-200 flex items-center justify-between gap-2">' +
-        '<div>' +
-          '<div class="font-bold text-slate-800 text-sm flex items-center gap-1.5">' +
-            esc(p.formula) +
-            (isLow ? '<span class="text-[10px] bg-red-100 text-red-700 px-1.5 py-0.5 rounded-full">ใกล้หมด</span>' : '') +
-          '</div>' +
-          '<div class="text-xs text-slate-500 mt-0.5">ราคากลาง: <b class="text-emerald-700">฿' + money(p.defaultPrice) + '</b> / ' + esc(p.unit || 'กระสอบ') + '</div>' +
-        '</div>' +
-        '<div class="flex items-center gap-1.5">' +
-          '<button type="button" onclick="quickAdjustStock(\'' + p.id + '\', -1)" class="w-7 h-7 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-sm">-</button>' +
-          '<span class="min-w-[3.2rem] text-center font-black text-sm ' + (isLow ? 'text-red-600' : 'text-slate-800') + '">' + money(p.stock) + '</span>' +
-          '<button type="button" onclick="quickAdjustStock(\'' + p.id + '\', 10)" class="px-2 h-7 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 font-bold text-xs">+10</button>' +
-          '<button type="button" onclick="editProduct(\'' + p.id + '\')" class="w-7 h-7 rounded-lg bg-amber-50 text-amber-700 border border-amber-200 text-xs"><i class="fa-solid fa-pen"></i></button>' +
-          '<button type="button" onclick="deleteProduct(\'' + p.id + '\')" class="w-7 h-7 rounded-lg bg-red-50 text-red-600 border border-red-200 text-xs"><i class="fa-solid fa-trash-can"></i></button>' +
-        '</div>' +
-      '</div>';
-  });
-  container.innerHTML = html;
-}
-
-function toggleTrackStock(checked) {
-  shopSettings.trackStock = !!checked;
-  persistSettings();
-  showToast(checked ? 'เปิดตัดสต็อกอัตโนมัติแล้ว' : 'ปิดการตัดสต็อกอัตโนมัติ');
-}
-
-async function saveProductForm() {
-  const formula = document.getElementById('prodFormulaInput').value.trim();
-  const price = Math.max(0, parseFloat(document.getElementById('prodPriceInput').value) || 0);
-  const stock = Math.max(0, parseFloat(document.getElementById('prodStockInput').value) || 0);
-  if (!formula) { showToast('กรุณากรอกชื่อสูตรปุ๋ย', 'error'); return; }
-
-  const now = new Date().toISOString();
-  let prod;
-  if (editingProductId) {
-    prod = allProducts.find(function(x) { return x.id === editingProductId; });
-    if (prod) {
-      prod.formula = formula;
-      prod.defaultPrice = price;
-      prod.stock = stock;
-      prod.updatedAt = now;
-    }
-    editingProductId = null;
-    document.getElementById('prodSubmitBtn').innerText = 'เพิ่มสูตรปุ๋ย';
-  } else {
-    prod = {
-      id: 'p_' + Date.now() + '_' + Math.random().toString(36).substr(2, 4),
-      formula: formula,
-      defaultPrice: price,
-      stock: stock,
-      unit: 'กระสอบ',
-      updatedAt: now
-    };
-    allProducts.push(prod);
-  }
-  await saveProductDB(prod);
-  pushProductCloud(prod);
-  document.getElementById('prodFormulaInput').value = '';
-  document.getElementById('prodPriceInput').value = '';
-  document.getElementById('prodStockInput').value = '';
-  refreshAllViews();
-  showToast('บันทึกสูตรปุ๋ยแล้ว');
-}
-
-function editProduct(id) {
-  const p = allProducts.find(function(x) { return x.id === id; });
-  if (!p) return;
-  editingProductId = id;
-  document.getElementById('prodFormulaInput').value = p.formula || '';
-  document.getElementById('prodPriceInput').value = p.defaultPrice || '';
-  document.getElementById('prodStockInput').value = p.stock || 0;
-  document.getElementById('prodSubmitBtn').innerText = 'บันทึกการแก้ไข';
-  document.getElementById('prodFormulaInput').focus();
-}
-
-async function quickAdjustStock(id, delta) {
-  const p = allProducts.find(function(x) { return x.id === id; });
-  if (!p) return;
-  p.stock = Math.max(0, Math.round(((parseFloat(p.stock) || 0) + delta) * 100) / 100);
-  p.updatedAt = new Date().toISOString();
-  await saveProductDB(p);
-  pushProductCloud(p);
-  renderStockList();
-}
-
-async function deleteProduct(id) {
-  const p = allProducts.find(function(x) { return x.id === id; });
-  if (!p || !confirm('ลบสูตรปุ๋ย "' + p.formula + '"?')) return;
-  p.deleted = true;
-  p.updatedAt = new Date().toISOString();
-  await saveProductDB(p);
-  pushProductCloud(p);
-  refreshAllViews();
-  showToast('ลบสูตรปุ๋ยแล้ว');
-}
-
-// ---------- Navigation & Settings ----------
+// ---------- Navigation & Settings (3 Tabs: ทำสัญญา / แดชบอร์ด / ลูกค้า) ----------
 
 function switchTab(tab) {
-  const tabs = { form: 'tabForm', dashboard: 'tabDashboard', stock: 'tabStock', customers: 'tabCustomers' };
-  const navs = { form: 'navBtnForm', dashboard: 'navBtnDashboard', stock: 'navBtnStock', customers: 'navBtnCustomers' };
+  const tabs = { form: 'tabForm', dashboard: 'tabDashboard', customers: 'tabCustomers' };
+  const navs = { form: 'navBtnForm', dashboard: 'navBtnDashboard', customers: 'navBtnCustomers' };
   const inactive = 'py-2.5 text-slate-500 font-medium flex flex-col items-center justify-center gap-0.5 border-t-2 border-transparent hover:text-slate-700';
   const active = 'py-2.5 text-emerald-600 font-bold flex flex-col items-center justify-center gap-0.5 border-t-2 border-emerald-600 bg-emerald-50/40';
   Object.keys(tabs).forEach(function(k) {
@@ -1557,7 +1491,6 @@ function switchTab(tab) {
     nav.className = (k === tab ? active : inactive) + (k === 'customers' ? ' relative' : '');
   });
   if (tab === 'dashboard') updateDashboard();
-  if (tab === 'stock') renderStockList();
   if (tab === 'customers') renderCustomerList();
   window.scrollTo(0, 0);
 }
@@ -1565,6 +1498,7 @@ function switchTab(tab) {
 function openSettings() {
   document.getElementById('settingShopName').value = shopSettings.name || '';
   document.getElementById('settingShopAddress').value = shopSettings.address || '';
+  document.getElementById('settingShopPhone').value = shopSettings.phone || '';
   document.getElementById('settingDefaultInterest').value = shopSettings.defaultInterestRate || '';
   document.getElementById('settingDefaultLateType').value = shopSettings.defaultLateFeeType || 'none';
   document.getElementById('settingDefaultLateVal').value = shopSettings.defaultLateFeeValue || '';
@@ -1582,19 +1516,21 @@ function closeSettings() {
 function saveShopSettings() {
   shopSettings.name = document.getElementById('settingShopName').value.trim() || 'ร้านเกษตรพัฒนาพาณิชย์';
   shopSettings.address = document.getElementById('settingShopAddress').value.trim() || '';
+  shopSettings.phone = document.getElementById('settingShopPhone').value.trim() || '';
   shopSettings.defaultInterestRate = Math.max(0, parseFloat(document.getElementById('settingDefaultInterest').value) || 0);
   shopSettings.defaultLateFeeType = document.getElementById('settingDefaultLateType').value || 'none';
   shopSettings.defaultLateFeeValue = Math.max(0, parseFloat(document.getElementById('settingDefaultLateVal').value) || 0);
-  persistSettings();
+  persistSettings(true);
+  if (isDriveConfigured()) autoBackupToDrive();
   if (!editingContractId) applyDefaultFinancialsToForm();
-  showToast('บันทึกข้อมูลร้านและค่าเริ่มต้นแล้ว');
+  showToast('บันทึกและซิงค์ข้อมูลร้านค้า (ชื่อ/ที่อยู่/เบอร์โทร) แล้ว');
 }
 
 function saveDriveSettings() {
   shopSettings.driveScriptUrl = document.getElementById('settingDriveUrl').value.trim();
   shopSettings.driveFolderName = document.getElementById('settingDriveFolder').value.trim() || 'ระบบสินเชื่อปุ๋ยเกษตร';
   shopSettings.autoDriveSync = !!document.getElementById('settingAutoDrive').checked;
-  persistSettings();
+  persistSettings(true);
   updateDrivePill();
   showToast('บันทึกตั้งค่า Google Drive แล้ว');
 }
@@ -1618,7 +1554,7 @@ function updateSettingsCloudUI() {
     info.innerText = 'โปรเจกต์: ' + cfg.projectId + ' — กรุณาเข้าสู่ระบบ' + (cloudErr ? ' (' + cloudErr + ')' : '');
     loginBox.classList.remove('hidden');
   } else {
-    info.innerText = 'โปรเจกต์: ' + cfg.projectId + ' | ผู้ใช้: ' + (cloudUser.email || '') + (cloudErr ? ' | ⚠ ' + cloudErr : ' | ซิงค์อัตโนมัติทุกครั้งที่บันทึก');
+    info.innerText = 'โปรเจกต์: ' + cfg.projectId + ' | ผู้ใช้: ' + (cloudUser.email || '') + (cloudErr ? ' | ⚠ ' + cloudErr : ' | ซิงค์สัญญา + ข้อมูลร้านอัตโนมัติ');
     actBox.classList.remove('hidden');
     actBox.classList.add('grid');
   }
@@ -1666,7 +1602,7 @@ function exportCsv() {
 
 async function exportJson() {
   for (const c of contracts) await ensurePhotos(c);
-  const data = { version: 2, exportedAt: new Date().toISOString(), contracts: allContracts, products: allProducts };
+  const data = { version: 6, exportedAt: new Date().toISOString(), shopSettings: shopSettings, contracts: allContracts };
   downloadFile('สำรองสัญญาปุ๋ย_' + toLocalISO(new Date()) + '.json', JSON.stringify(data), 'application/json');
 }
 
@@ -1688,13 +1624,9 @@ function importJson(event) {
         if (!ex) { c.photosSynced = false; allContracts.push(c); await saveContractDB(c); added++; }
         else if (new Date(c.updatedAt || 0) > new Date(ex.updatedAt || 0)) { Object.assign(ex, c, { photosSynced: false }); await saveContractDB(ex); added++; }
       }
-      if (Array.isArray(data.products)) {
-        for (const p of data.products) {
-          if (!p || !p.id) continue;
-          const ex = allProducts.find(function(x) { return x.id === p.id; });
-          if (!ex) { allProducts.push(p); await saveProductDB(p); }
-          else if (new Date(p.updatedAt || 0) > new Date(ex.updatedAt || 0)) { Object.assign(ex, p); await saveProductDB(ex); }
-        }
+      if (data.shopSettings && data.shopSettings.name) {
+        shopSettings = Object.assign(shopSettings, data.shopSettings);
+        persistSettings(true);
       }
       refreshAllViews();
       showToast('นำเข้าแล้ว ' + added + ' สัญญา');
