@@ -6,9 +6,9 @@
   <meta name="theme-color" content="#047857">
   <title>ระบบสินเชื่อปุ๋ยเกษตร</title>
 
-  <link rel="manifest" href="./manifest.json?v=6">
+  <link rel="manifest" href="./manifest.json?v=6.9">
   <link rel="icon" type="image/svg+xml" href="./icon.svg">
-  <link rel="stylesheet" href="./styles.css?v=6">
+  <link rel="stylesheet" href="./styles.css?v=6.9">
 
   <script src="https://cdn.tailwindcss.com"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -39,7 +39,7 @@
     };
   </script>
 </head>
-<body class="bg-slate-100 text-slate-800 font-sans min-h-screen pb-24">
+<body class="bg-slate-100 text-slate-800 font-sans min-h-screen pb-28">
 
   <!-- Header Bar -->
   <header class="no-print bg-emerald-700 text-white shadow-md sticky top-0 z-30">
@@ -49,7 +49,7 @@
           <i class="fa-solid fa-wheat-awn text-emerald-200"></i>
         </div>
         <div class="min-w-0">
-          <h1 class="text-sm font-bold leading-tight truncate">ระบบสินเชื่อปุ๋ยเกษตร <span class="text-[10px] font-normal text-emerald-200">v6.5</span></h1>
+          <h1 class="text-sm font-bold leading-tight truncate">ระบบสินเชื่อปุ๋ยเกษตร <span class="text-[10px] font-normal text-emerald-200">v6.9</span></h1>
           <p class="text-[11px] text-emerald-100 truncate" id="shopNameDisplay">ร้านเกษตรพัฒนาพาณิชย์</p>
         </div>
       </div>
@@ -129,8 +129,8 @@
 
         <div>
           <label class="block text-xs font-semibold text-slate-600 mb-1">ที่อยู่ / พื้นที่ทำกิน</label>
-          <input type="text" id="customerAddress" placeholder="บ้านเลขที่ หมู่ที่ ตำบล อำเภอ จังหวัด"
-            class="w-full px-3 py-2 text-sm border rounded-xl border-slate-300 focus:outline-none focus:ring-2 focus:ring-emerald-500 bg-slate-50">
+          <textarea id="customerAddress" rows="2" placeholder="บ้านเลขที่ หมู่ที่ ตำบล อำเภอ จังหวัด"
+            class="w-full px-3 py-2 text-sm border rounded-xl border-slate-300 focus:outline-none focus:ring-2 focus:ring-emerald-500 bg-slate-50 leading-snug"></textarea>
         </div>
       </div>
 
@@ -183,7 +183,7 @@
           <button type="button" id="ocrBtn" onclick="runCardOcr()"
             class="w-full py-2.5 bg-blue-600 hover:bg-blue-700 active:scale-[0.99] disabled:opacity-60 text-white font-bold rounded-xl shadow flex items-center justify-center gap-2 text-sm">
             <i class="fa-solid fa-wand-magic-sparkles"></i>
-            <span>สแกนบัตรซ้ำด้วย AI ในเครื่อง (กรอกอัตโนมัติ)</span>
+            <span>สแกนบัตรซ้ำด้วย AI (กรอกอัตโนมัติ)</span>
           </button>
           <div id="ocrProgressWrap" class="hidden">
             <div id="ocrStatus" class="text-[11px] text-slate-600 mb-1">กำลังเตรียม...</div>
@@ -200,8 +200,8 @@
             <i class="fa-solid fa-cubes-stacked text-emerald-600"></i> 3. รายการปุ๋ยที่เบิก
           </span>
           <div class="flex items-center gap-1.5">
-            <button type="button" onclick="openPriceCatalogModal()" class="text-[11px] bg-blue-50 hover:bg-blue-100 text-blue-700 px-2 py-1 rounded-lg font-medium flex items-center gap-1 border border-blue-200">
-              <i class="fa-solid fa-tags"></i> ตั้งราคาปุ๋ย
+            <button type="button" onclick="openPriceCatalogTab()" class="text-[11px] bg-blue-50 hover:bg-blue-100 text-blue-700 px-2 py-1 rounded-lg font-medium flex items-center gap-1 border border-blue-200">
+              <i class="fa-solid fa-tags"></i> ดูตารางราคา
             </button>
             <button type="button" onclick="addFertilizerRow()" class="text-xs bg-emerald-50 hover:bg-emerald-100 text-emerald-700 px-2.5 py-1 rounded-lg font-medium flex items-center gap-1 border border-emerald-200">
               <i class="fa-solid fa-plus"></i> เพิ่มรายการ
@@ -223,29 +223,17 @@
 
         <div id="fertilizerItemsList" class="space-y-3"></div>
 
-        <!-- ส่วนลด & ดอกเบี้ย & ค่าปรับล่าช้า -->
+        <!-- ส่วนลด & ค่าปรับล่าช้า (ตัดช่องดอกเบี้ยออก) -->
         <div class="bg-slate-50 border border-slate-200 rounded-xl p-3 space-y-2.5">
           <div class="text-xs font-bold text-slate-700 flex items-center gap-1.5">
-            <i class="fa-solid fa-percent text-emerald-600"></i> ส่วนลด / ดอกเบี้ย / ค่าปรับล่าช้า (ไม่กรอก = 0)
+            <i class="fa-solid fa-tag text-emerald-600"></i> ส่วนลด / ค่าปรับเกินกำหนด (ไม่กรอก = 0)
           </div>
-          <div class="grid grid-cols-3 gap-2">
+          <div class="grid grid-cols-2 gap-2">
             <div>
               <label class="block text-[10px] font-semibold text-slate-500 mb-0.5">ส่วนลด (บาท)</label>
               <input type="number" id="contractDiscount" min="0" step="any" placeholder="0" oninput="calculateTotals()"
-                class="w-full px-2 py-1.5 text-xs border rounded-lg bg-white border-slate-300 text-right font-semibold">
+                class="w-full px-2.5 py-1.5 text-xs border rounded-lg bg-white border-slate-300 text-right font-semibold">
             </div>
-            <div>
-              <label class="block text-[10px] font-semibold text-slate-500 mb-0.5">ดอกเบี้ย (%/เดือน)</label>
-              <input type="number" id="interestRateInput" min="0" step="0.1" placeholder="0" oninput="calculateTotals()"
-                class="w-full px-2 py-1.5 text-xs border rounded-lg bg-white border-slate-300 text-right font-semibold">
-            </div>
-            <div>
-              <label class="block text-[10px] font-semibold text-slate-500 mb-0.5">ระยะเวลา (เดือน)</label>
-              <input type="number" id="interestMonthsInput" min="0" step="0.5" placeholder="6" oninput="calculateTotals()"
-                class="w-full px-2 py-1.5 text-xs border rounded-lg bg-white border-slate-300 text-center font-semibold">
-            </div>
-          </div>
-          <div class="grid grid-cols-2 gap-2">
             <div>
               <label class="block text-[10px] font-semibold text-slate-500 mb-0.5">ค่าปรับเกินกำหนด</label>
               <select id="lateFeeTypeInput" onchange="onLateFeeTypeChange()"
@@ -255,18 +243,18 @@
                 <option value="pct_month">คิดเป็น % / เดือน</option>
               </select>
             </div>
-            <div id="lateFeeValueWrap" class="hidden">
-              <label class="block text-[10px] font-semibold text-slate-500 mb-0.5">อัตรา (<span id="lateFeeUnitLabel">บาท/วัน</span>)</label>
-              <input type="number" id="lateFeeValueInput" min="0" step="any" placeholder="0"
-                class="w-full px-2 py-1.5 text-xs border rounded-lg bg-white border-slate-300 text-right font-semibold">
-            </div>
+          </div>
+          <div id="lateFeeValueWrap" class="hidden">
+            <label class="block text-[10px] font-semibold text-slate-500 mb-0.5">อัตราค่าปรับ (<span id="lateFeeUnitLabel">บาท/วัน</span>)</label>
+            <input type="number" id="lateFeeValueInput" min="0" step="any" placeholder="0"
+              class="w-full px-2.5 py-1.5 text-xs border rounded-lg bg-white border-slate-300 text-right font-semibold">
           </div>
         </div>
 
         <div class="bg-emerald-800 text-white p-3.5 rounded-xl shadow-inner space-y-1.5">
           <div class="flex justify-between text-[11px] text-emerald-200">
             <span>ค่าปุ๋ยรวม: <b id="subtotalDisplay" class="text-white">฿ 0</b></span>
-            <span>ดอกเบี้ย: <b id="interestAmountDisplay" class="text-white">฿ 0</b></span>
+            <span>ส่วนลด: <b id="discountSummaryDisplay" class="text-white">฿ 0</b></span>
           </div>
           <div class="flex items-center justify-between pt-1 border-t border-emerald-700">
             <div>
@@ -289,21 +277,23 @@
 
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div>
-            <label class="block text-xs font-semibold text-slate-600 mb-1">กำหนดชำระภายในวันที่ *</label>
-            <input type="date" id="dueDate" onchange="autoCalcInterestMonths()"
-              class="w-full px-3 py-2 text-sm border rounded-xl border-slate-300 focus:outline-none focus:ring-2 focus:ring-emerald-500 bg-slate-50">
-          </div>
-          <div>
-            <label class="block text-xs font-semibold text-slate-600 mb-1">หรือเลือกตามฤดูเก็บเกี่ยว</label>
-            <select onchange="selectSeason(this.value)" class="w-full px-3 py-2 text-sm border rounded-xl border-slate-300 focus:outline-none focus:ring-2 focus:ring-emerald-500 bg-slate-50">
-              <option value="">-- เลือกตามรอบผลผลิต --</option>
+            <label class="block text-xs font-semibold text-slate-600 mb-1">เลือกตามช่วงเก็บเกี่ยว (อัตโนมัติ ไม่ต้องลงวันที่)</label>
+            <select id="dueSeasonSelect" onchange="selectSeason(this.value)" class="w-full px-3 py-2 text-sm border rounded-xl border-slate-300 focus:outline-none focus:ring-2 focus:ring-emerald-500 bg-slate-50">
+              <option value="">-- กำหนดวันที่เองด้านข้าง --</option>
               <option value="ข้าวนาปี (พ.ย. - ธ.ค.)">ข้าวนาปี (พ.ย. - ธ.ค.)</option>
               <option value="ข้าวนาปรัง (เม.ย. - พ.ค.)">ข้าวนาปรัง (เม.ย. - พ.ค.)</option>
-              <option value="ตัดอ้อย (ม.ค. - มี.ค.)">ตัดอ้อยโรงงาน (ม.ค. - มี.ค.)</option>
-              <option value="มันสำปะหลัง">เก็บเกี่ยวมันสำปะหลัง</option>
+              <option value="ตัดอ้อยโรงงาน (ม.ค. - มี.ค.)">ตัดอ้อยโรงงาน (ม.ค. - มี.ค.)</option>
+              <option value="เก็บเกี่ยวมันสำปะหลัง">เก็บเกี่ยวมันสำปะหลัง</option>
+              <option value="เกี่ยวข้าว (หลังขายผลผลิต)">เกี่ยวข้าว (หลังขายผลผลิต)</option>
             </select>
           </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-600 mb-1">หรือระบุวันที่เอง</label>
+            <input type="date" id="dueDate"
+              class="w-full px-3 py-2 text-sm border rounded-xl border-slate-300 focus:outline-none focus:ring-2 focus:ring-emerald-500 bg-slate-50">
+          </div>
         </div>
+        <div id="dueSeasonAutoBadge" class="hidden text-xs bg-emerald-50 border border-emerald-200 text-emerald-800 px-3 py-2 rounded-xl font-semibold"></div>
 
         <div>
           <label class="block text-xs font-semibold text-slate-600 mb-1">หมายเหตุในสัญญา</label>
@@ -435,7 +425,81 @@
       </div>
     </div>
 
-    <!-- ==================== TAB 3: ประวัติลูกค้า ==================== -->
+    <!-- ==================== TAB 3: ตารางเปรียบเทียบราคาปุ๋ย (เงินสด / เงินเซ็นต์) ==================== -->
+    <div id="tabPrices" class="hidden space-y-4">
+      <div class="bg-white rounded-2xl p-4 shadow-sm border border-slate-200 space-y-3">
+        <div class="flex items-center justify-between border-b pb-2">
+          <h3 class="font-bold text-slate-800 text-sm flex items-center gap-1.5">
+            <i class="fa-solid fa-tags text-blue-600"></i> เพิ่ม / ตั้งราคาปุ๋ย (เงินสด & เงินเซ็นต์)
+          </h3>
+          <span id="priceTableCount" class="text-[11px] bg-blue-50 text-blue-700 px-2 py-0.5 rounded-full font-semibold">0 สูตร</span>
+        </div>
+        <div class="space-y-2">
+          <div class="grid grid-cols-2 gap-2">
+            <div>
+              <label class="block text-[10px] font-semibold text-slate-500 mb-0.5">สูตรปุ๋ย *</label>
+              <input type="text" id="priceFormulaInput" placeholder="เช่น 15-15-15"
+                class="w-full px-3 py-2 text-xs border rounded-xl border-slate-300 bg-slate-50">
+            </div>
+            <div>
+              <label class="block text-[10px] font-semibold text-slate-500 mb-0.5">ยี่ห้อ</label>
+              <input type="text" id="priceBrandInput" list="priceBrandOptions" placeholder="เช่น ตรากระต่าย"
+                class="w-full px-3 py-2 text-xs border rounded-xl border-slate-300 bg-slate-50">
+              <datalist id="priceBrandOptions"></datalist>
+            </div>
+          </div>
+          <div class="grid grid-cols-2 gap-2">
+            <div>
+              <label class="block text-[10px] font-semibold text-blue-700 mb-0.5">ราคาเงินสด (บาท/กส.)</label>
+              <input type="number" id="priceCashInput" min="0" step="any" placeholder="เช่น 880"
+                class="w-full px-3 py-2 text-sm border rounded-xl border-blue-300 bg-white text-right font-bold">
+            </div>
+            <div>
+              <label class="block text-[10px] font-semibold text-emerald-700 mb-0.5">ราคาเงินเซ็นต์ (บาท/กส.)</label>
+              <input type="number" id="priceCreditInput" min="0" step="any" placeholder="เช่น 950"
+                class="w-full px-3 py-2 text-sm border rounded-xl border-emerald-300 bg-white text-right font-bold">
+            </div>
+          </div>
+          <div class="flex gap-2">
+            <button type="button" id="priceCatalogSubmitBtn" onclick="savePriceCatalogItem()"
+              class="flex-1 py-2.5 bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold rounded-xl shadow-sm">
+              เพิ่มสูตรลงตารางราคา
+            </button>
+            <button type="button" id="priceCancelEditBtn" onclick="cancelEditPriceItem()"
+              class="hidden px-4 py-2.5 bg-slate-200 text-slate-700 text-xs font-semibold rounded-xl">
+              ยกเลิก
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- ตารางเปรียบเทียบราคาปุ๋ย -->
+      <div class="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
+        <div class="p-3 border-b border-slate-200 flex items-center justify-between gap-2 bg-slate-50">
+          <span class="font-bold text-slate-800 text-xs flex items-center gap-1.5">
+            <i class="fa-solid fa-table text-emerald-600"></i> ตารางเปรียบเทียบราคาปุ๋ย
+          </span>
+          <input type="text" id="priceSearchInput" oninput="renderPriceTable()" placeholder="ค้นหาสูตร / ยี่ห้อ..."
+            class="w-36 sm:w-44 px-2.5 py-1 text-xs border rounded-lg border-slate-300 bg-white">
+        </div>
+        <div class="overflow-x-auto">
+          <table class="w-full text-left border-collapse">
+            <thead>
+              <tr class="bg-slate-100 border-b border-slate-200 text-[11px] text-slate-600">
+                <th class="py-2 px-2.5 font-bold">สูตรปุ๋ย / ยี่ห้อ</th>
+                <th class="py-2 px-2 text-right font-bold text-blue-700">เงินสด</th>
+                <th class="py-2 px-2 text-right font-bold text-emerald-700">เงินเซ็นต์</th>
+                <th class="hidden sm:table-cell py-2 px-2 text-right font-bold text-amber-700">ต่างกัน</th>
+                <th class="py-2 px-2 text-center font-bold">จัดการ</th>
+              </tr>
+            </thead>
+            <tbody id="priceTableBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <!-- ==================== TAB 4: ประวัติลูกค้า ==================== -->
     <div id="tabCustomers" class="hidden space-y-4">
       <div class="bg-white rounded-2xl p-3 shadow-sm border border-slate-200">
         <div class="relative">
@@ -450,24 +514,29 @@
 
   </main>
 
-  <!-- Bottom Navigation (3 Tabs) -->
-  <nav class="no-print fixed bottom-0 inset-x-0 bg-white border-t border-slate-200 shadow-lg z-40">
-    <div class="max-w-xl mx-auto grid grid-cols-3 text-xs">
+  <!-- Bottom Navigation (4 Tabs) -->
+  <nav class="no-print safe-bottom-nav fixed bottom-0 inset-x-0 bg-white border-t border-slate-200 shadow-lg z-40">
+    <div class="max-w-xl mx-auto grid grid-cols-4 text-[11px]">
       <button type="button" id="navBtnForm" onclick="switchTab('form')"
         class="py-2.5 text-emerald-600 font-bold flex flex-col items-center justify-center gap-0.5 border-t-2 border-emerald-600 bg-emerald-50/40">
         <i class="fa-solid fa-file-signature text-base"></i>
-        <span>ทำสัญญาใหม่</span>
+        <span>ทำสัญญา</span>
       </button>
       <button type="button" id="navBtnDashboard" onclick="switchTab('dashboard')"
         class="py-2.5 text-slate-500 font-medium flex flex-col items-center justify-center gap-0.5 border-t-2 border-transparent hover:text-slate-700">
         <i class="fa-solid fa-chart-pie text-base"></i>
         <span>แดชบอร์ด</span>
       </button>
+      <button type="button" id="navBtnPrices" onclick="switchTab('prices')"
+        class="py-2.5 text-slate-500 font-medium flex flex-col items-center justify-center gap-0.5 border-t-2 border-transparent hover:text-slate-700">
+        <i class="fa-solid fa-tags text-base"></i>
+        <span>ราคาปุ๋ย</span>
+      </button>
       <button type="button" id="navBtnCustomers" onclick="switchTab('customers')"
         class="relative py-2.5 text-slate-500 font-medium flex flex-col items-center justify-center gap-0.5 border-t-2 border-transparent hover:text-slate-700">
         <i class="fa-solid fa-address-book text-base"></i>
-        <span>ประวัติลูกค้า</span>
-        <span id="customerCountBadge" class="hidden absolute top-1.5 right-6 bg-emerald-600 text-white text-[9px] font-bold px-1.5 py-0.2 rounded-full">0</span>
+        <span>ลูกค้า</span>
+        <span id="customerCountBadge" class="hidden absolute top-1.5 right-4 bg-emerald-600 text-white text-[9px] font-bold px-1.5 py-0.2 rounded-full">0</span>
       </button>
     </div>
   </nav>
@@ -642,14 +711,10 @@
         <input type="text" id="settingSellerName" placeholder="ชื่อผู้ขาย / ผู้ลงนามในสัญญา (เช่น นายสมศักดิ์ มั่นคง)" class="w-full px-3 py-2 text-xs border rounded-xl border-slate-300">
         <input type="text" id="settingShopAddress" placeholder="ที่อยู่ร้านค้า" class="w-full px-3 py-2 text-xs border rounded-xl border-slate-300">
         <input type="tel" id="settingShopPhone" placeholder="เบอร์โทรศัพท์ร้านค้า เช่น 081-234-5678" class="w-full px-3 py-2 text-xs border rounded-xl border-slate-300">
-        <button type="button" onclick="closeSettings(); openPriceCatalogModal();" class="w-full px-3 py-2 text-xs font-semibold rounded-xl bg-blue-50 text-blue-700 border border-blue-200 flex items-center justify-center gap-1.5">
-          <i class="fa-solid fa-tags"></i> จัดการตารางราคาปุ๋ย (เงินสด / เงินเซ็นต์)
+        <button type="button" onclick="closeSettings(); openPriceCatalogTab();" class="w-full px-3 py-2 text-xs font-semibold rounded-xl bg-blue-50 text-blue-700 border border-blue-200 flex items-center justify-center gap-1.5">
+          <i class="fa-solid fa-tags"></i> ไปที่ตารางราคาปุ๋ย (เงินสด / เงินเซ็นต์)
         </button>
-        <div class="grid grid-cols-3 gap-2">
-          <div>
-            <label class="block text-[10px] text-slate-500 mb-0.5">ดอกเบี้ยเริ่มต้น %/ด.</label>
-            <input type="number" id="settingDefaultInterest" min="0" step="0.1" placeholder="0" class="w-full px-2 py-1.5 text-xs border rounded-lg border-slate-300">
-          </div>
+        <div class="grid grid-cols-2 gap-2">
           <div>
             <label class="block text-[10px] text-slate-500 mb-0.5">ค่าปรับเริ่มต้น</label>
             <select id="settingDefaultLateType" class="w-full px-2 py-1.5 text-xs border rounded-lg border-slate-300">
@@ -676,12 +741,12 @@
           class="w-full px-3 py-2 text-xs font-mono border rounded-xl border-slate-300">
         <div>
           <label class="block text-[10px] font-semibold text-slate-500 mb-0.5">โมเดล Gemini (เลือกหรือพิมพ์ชื่อโมเดล)</label>
-          <input type="text" id="settingGeminiModel" list="geminiModelOptions" value="gemini-3.5-flash"
+          <input type="text" id="settingGeminiModel" list="geminiModelOptions" value="gemini-3.5-flash-lite"
             class="w-full px-3 py-1.5 text-xs font-mono border rounded-xl border-slate-300">
           <datalist id="geminiModelOptions">
-            <option value="gemini-3.5-flash">gemini-3.5-flash (ใหม่ล่าสุด / เร็ว)</option>
-            <option value="gemini-2.5-flash">gemini-2.5-flash (เสถียร / สำรองอัตโนมัติ)</option>
-            <option value="gemini-2.5-pro">gemini-2.5-pro (แม่นยำสูงสุด)</option>
+            <option value="gemini-3.5-flash-lite">gemini-3.5-flash-lite (แนะนำ / เสถียรและเร็ว)</option>
+            <option value="gemini-3.5-flash">gemini-3.5-flash</option>
+            <option value="gemini-2.5-pro">gemini-2.5-pro</option>
           </datalist>
         </div>
         <div class="grid grid-cols-2 gap-2">
@@ -832,44 +897,6 @@
     </div>
   </div>
 
-  <!-- ==================== MODAL: ตั้งราคาปุ๋ย (เงินสด / เงินเซ็นต์) ==================== -->
-  <div id="priceCatalogModal" class="no-print fixed inset-0 bg-black/60 z-[58] hidden flex items-center justify-center p-3">
-    <div class="bg-white rounded-2xl max-w-md w-full max-h-[92vh] flex flex-col shadow-2xl overflow-hidden">
-      <div class="p-4 bg-blue-700 text-white flex items-center justify-between">
-        <div>
-          <h3 class="font-bold text-base flex items-center gap-1.5">
-            <i class="fa-solid fa-tags"></i> ตั้งราคาปุ๋ย (เงินสด / เงินเซ็นต์)
-          </h3>
-          <p class="text-[11px] text-blue-100">ซิงค์ราคาข้ามเครื่องอัตโนมัติ ดึงราคาใส่สัญญาได้ทันที</p>
-        </div>
-        <button type="button" onclick="closePriceCatalogModal()" class="text-white text-xl p-1"><i class="fa-solid fa-xmark"></i></button>
-      </div>
-      <div class="p-4 overflow-y-auto space-y-4">
-        <div class="bg-slate-50 border border-slate-200 rounded-xl p-3 space-y-2">
-          <input type="text" id="priceFormulaInput" placeholder="ชื่อสูตรปุ๋ย เช่น 15-15-15 (เสมอ)"
-            class="w-full px-3 py-2 text-xs border rounded-xl border-slate-300 bg-white">
-          <div class="grid grid-cols-2 gap-2">
-            <div>
-              <label class="block text-[10px] font-semibold text-blue-700 mb-0.5">ราคาเงินสด (บาท/กส.)</label>
-              <input type="number" id="priceCashInput" min="0" step="any" placeholder="เช่น 880"
-                class="w-full px-3 py-2 text-xs border rounded-xl border-blue-300 bg-white text-right font-bold">
-            </div>
-            <div>
-              <label class="block text-[10px] font-semibold text-emerald-700 mb-0.5">ราคาเงินเซ็นต์ (บาท/กส.)</label>
-              <input type="number" id="priceCreditInput" min="0" step="any" placeholder="เช่น 950"
-                class="w-full px-3 py-2 text-xs border rounded-xl border-emerald-300 bg-white text-right font-bold">
-            </div>
-          </div>
-          <button type="button" id="priceCatalogSubmitBtn" onclick="savePriceCatalogItem()"
-            class="w-full py-2 bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold rounded-xl">
-            เพิ่มสูตรและราคาปุ๋ย
-          </button>
-        </div>
-        <div id="priceCatalogList" class="space-y-2"></div>
-      </div>
-    </div>
-  </div>
-
   <!-- ==================== MODAL: ตัวอย่างเอกสาร & สั่งพิมพ์ (รองรับ PWA หน้าจอหลัก) ==================== -->
   <div id="printPreviewModal" class="no-print fixed inset-0 bg-black/75 z-[65] hidden flex items-center justify-center p-2 sm:p-4">
     <div class="bg-white rounded-2xl max-w-2xl w-full max-h-[94vh] flex flex-col shadow-2xl overflow-hidden">
@@ -919,11 +946,11 @@
   <div id="pdfStageWrap" class="no-print"><div id="pdfRenderStage" class="font-contract text-black"></div></div>
 
   <!-- โมดูลของแอพ (ใช้ classic script เพื่อให้เปิดได้ทั้ง file:// และ HTTPS) -->
-  <script defer src="./js/utils.js?v=6.5"></script>
-  <script defer src="./js/db.js?v=6.5"></script>
-  <script defer src="./js/signature.js?v=6.5"></script>
-  <script defer src="./js/cropper.js?v=6.5"></script>
-  <script defer src="./js/drive.js?v=6.5"></script>
-  <script defer src="./js/app.js?v=6.5"></script>
+  <script defer src="./js/utils.js?v=6.9"></script>
+  <script defer src="./js/db.js?v=6.9"></script>
+  <script defer src="./js/signature.js?v=6.9"></script>
+  <script defer src="./js/cropper.js?v=6.9"></script>
+  <script defer src="./js/drive.js?v=6.9"></script>
+  <script defer src="./js/app.js?v=6.9"></script>
 </body>
 </html>

@@ -37,6 +37,21 @@ input, select, textarea, button {
   touch-action: manipulation;
 }
 
+/* ป้องกัน iOS Safari ซูมหน้าจออัตโนมัติเมื่อแตะช่องกรอก และทำให้แตะง่ายด้วยมือเดียว */
+@media (max-width: 640px) {
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+  select,
+  textarea {
+    font-size: 16px !important;
+    min-height: 44px;
+  }
+}
+
+/* รองรับขอบจอด้านล่างของ iPhone โหมด PWA หน้าจอหลัก */
+.safe-bottom-nav {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
 .ocr-filled {
   background-color: #fffbeb !important;
   border-color: #f59e0b !important;
