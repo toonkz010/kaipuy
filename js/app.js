@@ -684,19 +684,124 @@ function resetForm() {
   calculateTotals();
 }
 
-// ---------- Printing (Contract & Receipt) ----------
+// ---------- Printing (Contract & Receipt — Desktop + Mobile & Home Screen PWA) ----------
+
+let preparedPdfFile = null;
+let preparedPdfBlob = null;
+let preparedPdfFilename = 'document.pdf';
+let printPreviewOnClose = null;
+
+function isStandaloneOrMobile() {
+  const standalone = (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) || window.navigator.standalone === true;
+  const mobileUa = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || '');
+  return standalone || mobileUa;
+}
 
 async function printContractDocument(contract, resetAfter) {
   if (!contract) return;
   await ensurePhotos(contract);
-  doPrintHtml(buildContractPrintHtml(contract), function() {
-    if (resetAfter) resetForm();
-  });
+  const filename = (contract.contractNo || 'contract') + '_' + (contract.customer.name || 'สัญญา') + '.pdf';
+  const html = buildContractPrintHtml(contract);
+  const onDone = function() { if (resetAfter) resetForm(); };
+  if (isStandaloneOrMobile()) {
+    openPrintPreviewModal(html, 'สัญญา ' + contract.contractNo, filename, onDone);
+  } else {
+    doPrintHtml(html, onDone);
+  }
 }
 
 function printReceiptDocument(contract, payment) {
   if (!contract || !payment) return;
-  doPrintHtml(buildReceiptPrintHtml(contract, payment));
+  const filename = (payment.receiptNo || 'receipt') + '_' + (contract.contractNo || '') + '.pdf';
+  const html = buildReceiptPrintHtml(contract, payment);
+  if (isStandaloneOrMobile()) {
+    openPrintPreviewModal(html, 'ใบเสร็จ ' + (payment.receiptNo || ''), filename);
+  } else {
+    doPrintHtml(html);
+  }
+}
+
+async function openPrintPreviewModal(html, title, filename, onClose) {
+  preparedPdfFile = null;
+  preparedPdfBlob = null;
+  preparedPdfFilename = filename || 'document.pdf';
+  printPreviewOnClose = typeof onClose === 'function' ? onClose : null;
+
+  // เก็บไว้ใน #printArea ด้วยเผื่อกดปุ่ม "สั่งพิมพ์ตรง (เบราว์เซอร์)"
+  const printContainer = document.getElementById('printArea');
+  printContainer.innerHTML = html;
+  printContainer.classList.remove('hidden');
+
+  document.getElementById('printPreviewTitle').innerText = title || 'ตัวอย่างเอกสารพร้อมพิมพ์';
+  document.getElementById('printPreviewBody').innerHTML = html;
+  const statusEl = document.getElementById('printPreviewStatus');
+  const shareBtn = document.getElementById('previewSharePdfBtn');
+  const dlBtn = document.getElementById('previewDownloadPdfBtn');
+  statusEl.innerText = 'กำลังสร้างไฟล์ PDF สำหรับสั่งพิมพ์...';
+  shareBtn.disabled = true;
+  dlBtn.disabled = true;
+
+  document.getElementById('printPreviewModal').classList.remove('hidden');
+
+  try {
+    const pdf = await renderHtmlToPdf(html);
+    preparedPdfBlob = pdf.blob;
+    preparedPdfFile = new File([pdf.blob], preparedPdfFilename, { type: 'application/pdf' });
+    shareBtn.disabled = false;
+    dlBtn.disabled = false;
+    statusEl.innerText = 'พร้อมพิมพ์แล้ว! กด "พิมพ์ / แชร์ PDF" แล้วเลือก พิมพ์ (Print)';
+  } catch (e) {
+    console.error('preparePdf', e);
+    statusEl.innerText = 'สร้าง PDF ไม่สำเร็จ ลองกด "สั่งพิมพ์ตรง (เบราว์เซอร์)" แทน';
+  }
+}
+
+function closePrintPreviewModal() {
+  document.getElementById('printPreviewModal').classList.add('hidden');
+  if (typeof printPreviewOnClose === 'function') {
+    const cb = printPreviewOnClose;
+    printPreviewOnClose = null;
+    cb();
+  }
+}
+
+async function shareOrOpenPreparedPdf() {
+  if (!preparedPdfBlob) {
+    showToast('กำลังเตรียมไฟล์ PDF กรุณารอสักครู่', 'warning');
+    return;
+  }
+  // ใช้ Web Share API พร้อมไฟล์ PDF (บน iOS/Android PWA จะเปิดเมนูแชร์ที่มีปุ่ม พิมพ์ / AirPrint / เครื่องพิมพ์)
+  if (preparedPdfFile && navigator.canShare && navigator.canShare({ files: [preparedPdfFile] })) {
+    try {
+      await navigator.share({
+        files: [preparedPdfFile],
+        title: preparedPdfFilename
+      });
+      return;
+    } catch (e) {
+      if (e && e.name === 'AbortError') return;
+      console.warn('Web Share fallback:', e);
+    }
+  }
+  // Fallback: เปิด PDF ในแท็บใหม่หรือดาวน์โหลด
+  const url = URL.createObjectURL(preparedPdfBlob);
+  const win = window.open(url, '_blank');
+  if (!win) {
+    downloadFile(preparedPdfFilename, preparedPdfBlob, 'application/pdf');
+    showToast('ดาวน์โหลด PDF แล้ว เปิดไฟล์เพื่อสั่งพิมพ์ได้เลย');
+  }
+  setTimeout(function() { URL.revokeObjectURL(url); }, 60000);
+}
+
+function downloadPreparedPdf() {
+  if (!preparedPdfBlob) return;
+  downloadFile(preparedPdfFilename, preparedPdfBlob, 'application/pdf');
+  showToast('ดาวน์โหลดไฟล์ PDF เรียบร้อย');
+}
+
+function nativeBrowserPrint() {
+  document.getElementById('printPreviewModal').classList.add('hidden');
+  setTimeout(function() { window.print(); }, 200);
 }
 
 async function doPrintHtml(html, onDone) {
@@ -704,7 +809,6 @@ async function doPrintHtml(html, onDone) {
   printContainer.innerHTML = html;
   printContainer.classList.remove('hidden');
 
-  // รอให้รูปบัตร รูปรับปุ๋ย และลายเซ็นโหลดครบก่อนสั่งพิมพ์ (สำคัญมากบนมือถือ)
   const imgs = Array.from(printContainer.querySelectorAll('img'));
   await Promise.all(imgs.map(function(img) {
     if (img.complete) return Promise.resolve();
@@ -724,10 +828,8 @@ async function doPrintHtml(html, onDone) {
   };
   window.addEventListener('afterprint', done);
 
-  // ไม่ซ่อน #printArea ทันทีหลัง window.print() เพราะบนมือถือ window.print() ทำงานแบบไม่รอ
   setTimeout(function() {
     window.print();
-    // กรณีบางเบราว์เซอร์บนมือถือไม่ยิง afterprint ให้เรียก onDone หลังจากกลับเข้าหน้าต่าง
     window.addEventListener('focus', function onFocusBack() {
       window.removeEventListener('focus', onFocusBack);
       setTimeout(done, 500);
