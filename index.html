@@ -760,6 +760,41 @@
     </div>
   </div>
 
+  <!-- ==================== MODAL: ตัวอย่างเอกสาร & สั่งพิมพ์ (รองรับ PWA หน้าจอหลัก) ==================== -->
+  <div id="printPreviewModal" class="no-print fixed inset-0 bg-black/75 z-[65] hidden flex items-center justify-center p-2 sm:p-4">
+    <div class="bg-white rounded-2xl max-w-2xl w-full max-h-[94vh] flex flex-col shadow-2xl overflow-hidden">
+      <div class="p-3.5 bg-emerald-700 text-white flex items-center justify-between gap-2">
+        <div class="min-w-0">
+          <h3 id="printPreviewTitle" class="font-bold text-sm truncate">ตัวอย่างเอกสารพร้อมพิมพ์</h3>
+          <p id="printPreviewStatus" class="text-[11px] text-emerald-100">กำลังเตรียมไฟล์ PDF สำหรับพิมพ์...</p>
+        </div>
+        <button type="button" onclick="closePrintPreviewModal()" class="text-white hover:text-emerald-200 text-xl p-1 shrink-0">
+          <i class="fa-solid fa-xmark"></i>
+        </button>
+      </div>
+      <div class="p-2.5 bg-slate-100 border-b border-slate-200 grid grid-cols-1 sm:grid-cols-3 gap-2">
+        <button type="button" id="previewSharePdfBtn" onclick="shareOrOpenPreparedPdf()" disabled
+          class="py-2.5 px-3 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-bold rounded-xl shadow flex items-center justify-center gap-1.5">
+          <i class="fa-solid fa-print"></i>
+          <span>พิมพ์ / แชร์ PDF (แนะนำ)</span>
+        </button>
+        <button type="button" id="previewDownloadPdfBtn" onclick="downloadPreparedPdf()" disabled
+          class="py-2.5 px-3 bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white text-xs font-bold rounded-xl shadow flex items-center justify-center gap-1.5">
+          <i class="fa-solid fa-file-pdf"></i>
+          <span>ดาวน์โหลดไฟล์ PDF</span>
+        </button>
+        <button type="button" onclick="nativeBrowserPrint()"
+          class="py-2.5 px-3 bg-slate-800 hover:bg-black text-white text-xs font-semibold rounded-xl flex items-center justify-center gap-1.5">
+          <i class="fa-solid fa-globe"></i>
+          <span>สั่งพิมพ์ตรง (เบราว์เซอร์)</span>
+        </button>
+      </div>
+      <div class="p-3 overflow-y-auto bg-slate-200 flex-1">
+        <div id="printPreviewBody" class="bg-white p-4 sm:p-6 rounded-xl shadow border border-slate-300 mx-auto max-w-[794px]"></div>
+      </div>
+    </div>
+  </div>
+
   <!-- พิมพ์สัญญา / ใบเสร็จ ขนาด A4 -->
   <div id="printArea" class="hidden font-contract text-black"></div>
   <!-- พื้นที่เรนเดอร์ PDF แบบซ่อน -->
