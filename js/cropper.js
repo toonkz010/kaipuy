@@ -81,14 +81,14 @@ function captureFromCardCamera() {
   const sw = Math.min(vw - sx, gRect.width / scale);
   const sh = Math.min(vh - sy, gRect.height / scale);
 
-  const outW = 1100;
+  const outW = 1400;
   const outH = Math.round(outW / CARD_ASPECT);
   const canvas = document.createElement('canvas');
   canvas.width = outW;
   canvas.height = outH;
   canvas.getContext('2d').drawImage(video, sx, sy, sw, sh, 0, 0, outW, outH);
 
-  const dataUrl = canvas.toDataURL('image/jpeg', 0.88);
+  const dataUrl = canvas.toDataURL('image/jpeg', 0.92);
   closeCardCameraModal();
   applyCroppedCardDataUrl(dataUrl);
 }
@@ -223,10 +223,10 @@ function drawCropPreview() {
 function confirmCardCrop() {
   if (!cropImg) return;
   const out = document.createElement('canvas');
-  out.width = 1100;
-  out.height = Math.round(1100 / CARD_ASPECT);
+  out.width = 1400;
+  out.height = Math.round(1400 / CARD_ASPECT);
   renderCroppedCardToCanvas(out);
-  const dataUrl = out.toDataURL('image/jpeg', 0.88);
+  const dataUrl = out.toDataURL('image/jpeg', 0.92);
   closeCardCropModal();
   applyCroppedCardDataUrl(dataUrl);
 }

@@ -5,6 +5,8 @@
 const FORM_DRAFT_KEY = 'agri_form_draft_v6';
 
 let cardPhotoBase64 = null;
+let cardHighResBase64 = null;
+let cardSourceImg = null;
 let pickupPhotoBase64 = null;
 let cardOcrCanvas = null;
 let cardOcrTextCanvas = null;
@@ -232,8 +234,10 @@ function setPickupPreview(src) {
 function applyCroppedCardDataUrl(dataUrl) {
   const img = new Image();
   img.onload = function() {
-    cardPhotoBase64 = dataUrl;
-    setCardPreview(dataUrl);
+    cardSourceImg = img;
+    cardHighResBase64 = dataUrl;
+    cardPhotoBase64 = resizeToDataUrl(img, 1000, 0.84);
+    setCardPreview(cardPhotoBase64);
     cardOcrTextCanvas = preprocessForThaiText(img);
     cardOcrCanvas = preprocessForOcr(img);
     document.getElementById('ocrPanel').classList.remove('hidden');
@@ -277,11 +281,12 @@ function handleImage(event, type) {
 }
 
 let ocrWorker = null;
+let ocrDigitWorker = null;
 function setOcrProgress(m) {
   const map = {
     'loading tesseract core': 'กำลังโหลด AI อ่านบัตรในเครื่อง...',
     'initializing tesseract': 'เตรียมระบบ AI...',
-    'loading language traineddata': 'กำลังโหลดโมเดลภาษาไทยลงเครื่อง (ครั้งแรกเท่านั้น)...',
+    'loading language traineddata': 'กำลังโหลดโมเดลภาษาลงเครื่อง (ครั้งแรกเท่านั้น)...',
     'initializing api': 'เตรียมระบบ AI...',
     'recognizing text': 'AI กำลังอ่านข้อมูลจากบัตร (ทำงานในเครื่อง 100%)...'
   };
@@ -292,9 +297,17 @@ function setOcrProgress(m) {
 
 async function getOcrWorker() {
   if (ocrWorker) return ocrWorker;
-  const w = await Tesseract.createWorker('tha+eng', 1, { logger: setOcrProgress });
+  const w = await Tesseract.createWorker('tha', 1, { logger: setOcrProgress });
   await w.setParameters({ preserve_interword_spaces: '1' });
   ocrWorker = w;
+  return w;
+}
+
+async function getOcrDigitWorker() {
+  if (ocrDigitWorker) return ocrDigitWorker;
+  const w = await Tesseract.createWorker('eng', 1, { logger: setOcrProgress });
+  await w.setParameters({ tessedit_char_whitelist: '0123456789 ' });
+  ocrDigitWorker = w;
   return w;
 }
 
@@ -314,50 +327,80 @@ function updateOcrModeBadge() {
   }
 }
 
+async function callGeminiGenerate(model, apiKey, bodyObj) {
+  const url = 'https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(model) + ':generateContent?key=' + encodeURIComponent(apiKey);
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(bodyObj)
+  });
+  const data = await res.json();
+  if (!res.ok) {
+    const errMsg = (data && data.error && data.error.message) ? data.error.message : ('HTTP ' + res.status);
+    const err = new Error(errMsg);
+    err.status = res.status;
+    throw err;
+  }
+  return data;
+}
+
 async function scanCardWithGemini(base64DataUrl, apiKey) {
   const cleanBase64 = String(base64DataUrl || '').replace(/^data:[^;]+;base64,/, '');
   if (!cleanBase64) throw new Error('ไม่มีข้อมูลรูปภาพ');
 
-  const url = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=' + encodeURIComponent(apiKey);
   const prompt =
-    'อ่านข้อมูลจากบัตรประจำตัวประชาชนไทยในภาพนี้ และตอบกลับเป็น JSON เท่านั้นตามโครงสร้างนี้:\n' +
-    '{"citizenId":"เลขบัตรประชาชน 13 หลักเฉพาะตัวเลขไม่มีขีด","name":"คำนำหน้า ชื่อ นามสกุล ภาษาไทย","address":"ที่อยู่ภาษาไทยครบถ้วนตามบัตร"}\n' +
-    'หากช่องใดอ่านไม่ได้ให้ใส่ค่าว่าง "" ห้ามแต่งเติมข้อมูลเอง';
+    'คุณคือผู้เชี่ยวชาญอ่านบัตรประจำตัวประชาชนไทยอย่างแม่นยำ 100%\n' +
+    'จงอ่านข้อมูลจากภาพบัตรประชาชนไทยนี้ตามตำแหน่งมาตรฐาน:\n' +
+    '1. citizenId: เลขประจำตัวประชาชน 13 หลักด้านบนขวา (ตัวเลขล้วน 13 หลัก ไม่มีขีด ไม่มีเว้นวรรค)\n' +
+    '2. name: ชื่อตัวและชื่อสกุลภาษาไทย (เช่น นายสมชาย มั่นคง หรือ นางสาวสุพรรณี ใจดี) ให้ตรวจสอบตัวสะกดและวรรณยุกต์ภาษาไทยให้ถูกต้องแม่นยำ โดยเทียบเสียงกับชื่อภาษาอังกฤษ (Name / Last name) ที่พิมพ์อยู่ด้านล่างประกอบด้วย\n' +
+    '3. address: ที่อยู่ภาษาไทยเต็มทุกบรรทัดด้านซ้ายล่าง (บ้านเลขที่ หมู่ที่ ซอย/ถนน ต./แขวง อ./เขต จ./จังหวัด) ไม่ต้องใส่คำว่า "ที่อยู่" และห้ามเอาวันออกบัตร/วันหมดอายุด้านขวามาปน\n' +
+    'ตอบกลับเป็น JSON เท่านั้น: {"citizenId":"","name":"","address":""}\n' +
+    'หากช่องใดไม่ชัดเจนจนอ่านไม่ได้ให้ใส่ "" ห้ามเดามั่ว';
 
-  const res = await fetch(url, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      contents: [{
-        parts: [
-          { text: prompt },
-          { inline_data: { mime_type: 'image/jpeg', data: cleanBase64 } }
-        ]
-      }],
-      generationConfig: {
-        temperature: 0,
-        responseMimeType: 'application/json'
-      }
-    })
-  });
+  const bodyObj = {
+    contents: [{
+      parts: [
+        { text: prompt },
+        { inline_data: { mime_type: 'image/jpeg', data: cleanBase64 } }
+      ]
+    }],
+    generationConfig: {
+      temperature: 0,
+      responseMimeType: 'application/json'
+    }
+  };
 
-  const data = await res.json();
-  if (!res.ok) {
-    const errMsg = (data && data.error && data.error.message) ? data.error.message : ('HTTP ' + res.status);
-    throw new Error(errMsg);
+  let usedModel = getGeminiModel();
+  let data;
+  try {
+    data = await callGeminiGenerate(usedModel, apiKey, bodyObj);
+  } catch (e) {
+    if ((e.status === 404 || /not found|not supported/i.test(e.message || '')) && usedModel !== FALLBACK_GEMINI_MODEL) {
+      usedModel = FALLBACK_GEMINI_MODEL;
+      data = await callGeminiGenerate(usedModel, apiKey, bodyObj);
+    } else {
+      throw e;
+    }
   }
+
   const text = data && data.candidates && data.candidates[0] && data.candidates[0].content &&
     data.candidates[0].content.parts && data.candidates[0].content.parts[0] && data.candidates[0].content.parts[0].text;
   if (!text) throw new Error('ไม่ได้รับผลลัพธ์จาก Google AI');
 
   const jsonMatch = text.match(/\{[\s\S]*\}/);
   const parsed = JSON.parse(jsonMatch ? jsonMatch[0] : text);
-  const cidDigits = String(parsed.citizenId || '').replace(/\D/g, '').slice(0, 13);
+  const rawCid = parsed.citizenId || parsed.citizen_id || parsed.idNumber || parsed.id || '';
+  const rawName = parsed.name || parsed.fullName || parsed.full_name || parsed.thaiName || parsed.thai_name || '';
+  const rawAddr = parsed.address || parsed.addr || parsed.thaiAddress || parsed.thai_address || '';
+  const cidDigits = String(rawCid).replace(/\D/g, '').slice(0, 13);
+  const cleanName = sanitizeThaiName(rawName);
+  const cleanAddr = sanitizeThaiAddress(rawAddr, cleanName);
   return {
     citizenId: cidDigits || null,
     citizenIdValid: isValidCid(cidDigits),
-    name: String(parsed.name || '').replace(/\s+/g, ' ').trim(),
-    address: String(parsed.address || '').replace(/\s+/g, ' ').trim()
+    name: cleanName,
+    address: cleanAddr,
+    model: usedModel
   };
 }
 
@@ -376,16 +419,16 @@ async function runCardOcr() {
   try {
     const geminiKey = getGeminiApiKey();
     let usedGemini = false;
-    if (geminiKey && cardPhotoBase64 && navigator.onLine) {
+    if (geminiKey && (cardHighResBase64 || cardPhotoBase64) && navigator.onLine) {
       try {
         document.getElementById('ocrStatus').innerText = 'กำลังสแกนบัตรด้วย Google Gemini AI...';
         document.getElementById('ocrBar').style.width = '55%';
-        const gRes = await scanCardWithGemini(cardPhotoBase64, geminiKey);
+        const gRes = await scanCardWithGemini(cardHighResBase64 || cardPhotoBase64, geminiKey);
         bestCid = gRes.citizenId;
         bestCidValid = gRes.citizenIdValid;
         bestName = gRes.name;
         bestAddr = gRes.address;
-        engineLabel = 'Google Gemini AI';
+        engineLabel = 'Google AI (' + (gRes.model || getGeminiModel()) + ')';
         usedGemini = true;
         document.getElementById('ocrBar').style.width = '100%';
       } catch (ge) {
@@ -398,39 +441,66 @@ async function runCardOcr() {
       if (typeof Tesseract === 'undefined') {
         throw new Error('โหลดโมเดล AI ในเครื่องไม่สำเร็จ (ต้องต่อเน็ตครั้งแรก)');
       }
-      const worker = await getOcrWorker();
-      const res1 = await worker.recognize(cardOcrTextCanvas || cardOcrCanvas);
-      const p1 = parseIdCardText(res1.data.text || '');
 
-      let p2 = { citizenId: null, citizenIdValid: false, name: '', address: '' };
-      if (!p1.citizenIdValid || !p1.name || !p1.address) {
-        const res2 = await worker.recognize(cardOcrCanvas || cardOcrTextCanvas);
-        p2 = parseIdCardText(res2.data.text || '');
+      if (cardSourceImg) {
+        document.getElementById('ocrStatus').innerText = '1/3 กำลังอ่านเลขบัตร 13 หลัก...';
+        const digitWorker = await getOcrDigitWorker();
+        const cidZone = cropOcrZone(cardSourceImg, 0.36, 0.09, 0.60, 0.17, 'digits');
+        const cidRes = await digitWorker.recognize(cidZone);
+        const idParsed = findCitizenId(cidRes.data.text || '');
+        if (idParsed) { bestCid = idParsed.id; bestCidValid = idParsed.valid; }
+
+        document.getElementById('ocrStatus').innerText = '2/3 กำลังอ่านชื่อ-นามสกุลภาษาไทย...';
+        const thaiWorker = await getOcrWorker();
+        const nameZone = cropOcrZone(cardSourceImg, 0.18, 0.21, 0.78, 0.17, 'thai');
+        const nameRes = await thaiWorker.recognize(nameZone);
+        bestName = parseThaiNameZone(nameRes.data.text || '');
+
+        document.getElementById('ocrStatus').innerText = '3/3 กำลังอ่านที่อยู่ภาษาไทย...';
+        const addrZone = cropOcrZone(cardSourceImg, 0.06, 0.61, 0.67, 0.24, 'thai');
+        const addrRes = await thaiWorker.recognize(addrZone);
+        bestAddr = parseThaiAddressZone(addrRes.data.text || '');
       }
 
-      bestCid = p1.citizenIdValid ? p1.citizenId : (p2.citizenIdValid ? p2.citizenId : (p1.citizenId || p2.citizenId));
-      bestCidValid = !!(p1.citizenIdValid || p2.citizenIdValid);
-      bestName = p1.name || p2.name;
-      bestAddr = (p1.address && p1.address.length >= (p2.address || '').length) ? p1.address : (p2.address || '');
-      engineLabel = 'AI ในเครื่อง';
+      if (!bestCidValid || !bestName || !bestAddr) {
+        document.getElementById('ocrStatus').innerText = 'กำลังตรวจทานเพิ่มเติม...';
+        const thaiWorker = await getOcrWorker();
+        const fullRes = await thaiWorker.recognize(cardOcrTextCanvas || cardOcrCanvas);
+        const pf = parseIdCardText(fullRes.data.text || '');
+        if (!bestCidValid && pf.citizenId) { bestCid = pf.citizenId; bestCidValid = pf.citizenIdValid; }
+        if (!bestName && pf.name) bestName = pf.name;
+        if (!bestAddr && pf.address) bestAddr = pf.address;
+      }
+      engineLabel = 'AI ในเครื่อง (แยกโซนบัตร)';
     }
 
     const found = [];
+    let matchedExisting = false;
     if (bestCid) {
       const el = document.getElementById('citizenId');
       el.value = formatCid(bestCid);
       el.classList.add('ocr-filled');
+      matchedExisting = contracts.some(function(c) { return c.customer && c.customer.citizenId === bestCid; });
       await onCitizenIdInput(el);
-      found.push('เลขบัตร ' + (bestCidValid ? '✓ ผ่านการตรวจสอบ' : '⚠ เช็กตัวเลข'));
+      found.push('เลขบัตร ' + (bestCidValid ? '✓' : '⚠'));
     }
-    if (bestName) { setOcrField('customerName', bestName); found.push('ชื่อ-นามสกุล'); }
-    if (bestAddr) { setOcrField('customerAddress', bestAddr); found.push('ที่อยู่'); }
+    const nameEl = document.getElementById('customerName');
+    const addrEl = document.getElementById('customerAddress');
+    // กรอกชื่อและที่อยู่ลงช่องตรงตามฟิลด์ (ถ้าเป็นลูกค้าเดิมและใช้ OCR ในเครื่อง จะไม่ทับข้อมูลเดิมที่ยืนยันแล้ว)
+    if (bestName && (usedGemini || !matchedExisting || !nameEl.value.trim())) {
+      setOcrField('customerName', bestName);
+      found.push('ชื่อ: ' + bestName);
+    }
+    if (bestAddr && (usedGemini || !matchedExisting || !addrEl.value.trim())) {
+      setOcrField('customerAddress', bestAddr);
+      found.push('ที่อยู่ ✓');
+    }
     scheduleSaveFormDraft();
 
     if (found.length === 0) {
       msg.innerHTML = '<span class="text-red-600">อ่านข้อมูลไม่ชัดเจน แนะนำถ่ายบัตรให้ตรงและสว่าง หรือกรอกด้วยตนเอง</span>';
     } else {
-      msg.innerHTML = '<span class="text-emerald-700 font-bold">' + esc(engineLabel) + ' อ่านได้: ' + esc(found.join(' • ')) + '</span> <span class="text-amber-600">— ตรวจทานช่องสีเหลืองก่อนบันทึก</span>';
+      msg.innerHTML = '<span class="text-emerald-700 font-bold">' + esc(engineLabel) + ' กรอกลงช่องแล้ว: ' + esc(found.join(' • ')) + '</span> <span class="text-amber-600">— ตรวจทานช่องสีเหลืองก่อนบันทึก</span>';
     }
   } catch (e) {
     console.error(e);
@@ -1032,6 +1102,8 @@ function resetForm() {
   document.getElementById('existingCustomerTag').classList.add('hidden');
 
   cardPhotoBase64 = null;
+  cardHighResBase64 = null;
+  cardSourceImg = null;
   pickupPhotoBase64 = null;
   cardOcrCanvas = null;
   cardOcrTextCanvas = null;
@@ -1788,6 +1860,8 @@ function openSettings() {
   document.getElementById('settingAutoDrive').checked = !!shopSettings.autoDriveSync;
   const gInput = document.getElementById('settingGeminiKey');
   if (gInput) gInput.value = getGeminiApiKey();
+  const gModel = document.getElementById('settingGeminiModel');
+  if (gModel) gModel.value = getGeminiModel();
   updateGeminiStatusUI();
   updateSettingsCloudUI();
   document.getElementById('settingsModal').classList.remove('hidden');
@@ -1797,7 +1871,7 @@ function updateGeminiStatusUI() {
   const el = document.getElementById('geminiKeyStatus');
   if (!el) return;
   if (getGeminiApiKey()) {
-    el.innerHTML = '<span class="text-emerald-700 font-semibold">✓ เปิดใช้งาน Google Gemini AI แล้ว (เก็บคีย์เฉพาะบนเครื่องนี้เท่านั้น)</span>';
+    el.innerHTML = '<span class="text-emerald-700 font-semibold">✓ เปิดใช้งาน Google AI (' + esc(getGeminiModel()) + ') แล้ว — เก็บคีย์เฉพาะเครื่องนี้</span>';
   } else {
     el.innerHTML = '<span class="text-slate-500">ยังไม่ใส่คีย์ — ใช้ AI ในเครื่อง 100% (ไม่ส่งข้อมูลออกนอกเครื่อง)</span>';
   }
@@ -1805,29 +1879,38 @@ function updateGeminiStatusUI() {
 
 function saveGeminiKey() {
   const key = (document.getElementById('settingGeminiKey').value || '').trim();
+  const model = (document.getElementById('settingGeminiModel').value || '').trim() || DEFAULT_GEMINI_MODEL;
   setGeminiApiKey(key);
+  setGeminiModel(model);
+  persistSettings(true);
   updateGeminiStatusUI();
   updateOcrModeBadge();
-  showToast(key ? 'บันทึก Google AI Key บนเครื่องนี้แล้ว' : 'ลบ Google AI Key แล้ว (ใช้ AI ในเครื่อง)');
+  showToast(key ? ('บันทึกและซิงค์คีย์ (' + model + ') เรียบร้อย') : 'ลบ Google AI Key แล้ว (ใช้ AI ในเครื่อง)');
 }
 
 async function testGeminiKey() {
   const key = (document.getElementById('settingGeminiKey').value || '').trim();
+  let model = (document.getElementById('settingGeminiModel').value || '').trim() || DEFAULT_GEMINI_MODEL;
   if (!key) { showToast('กรุณาวาง Gemini API Key ก่อน', 'warning'); return; }
-  showToast('กำลังทดสอบเชื่อมต่อ Google Gemini API...', 'info');
+  showToast('กำลังทดสอบ ' + model + '...', 'info');
   try {
-    const url = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=' + encodeURIComponent(key);
-    const res = await fetch(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ contents: [{ parts: [{ text: 'ตอบว่า OK' }] }] })
-    });
-    const data = await res.json();
-    if (!res.ok) throw new Error((data && data.error && data.error.message) || ('HTTP ' + res.status));
+    try {
+      await callGeminiGenerate(model, key, { contents: [{ parts: [{ text: 'ตอบว่า OK' }] }] });
+    } catch (e) {
+      if ((e.status === 404 || /not found|not supported/i.test(e.message || '')) && model !== FALLBACK_GEMINI_MODEL) {
+        model = FALLBACK_GEMINI_MODEL;
+        await callGeminiGenerate(model, key, { contents: [{ parts: [{ text: 'ตอบว่า OK' }] }] });
+        document.getElementById('settingGeminiModel').value = model;
+      } else {
+        throw e;
+      }
+    }
     setGeminiApiKey(key);
+    setGeminiModel(model);
+    persistSettings(true);
     updateGeminiStatusUI();
     updateOcrModeBadge();
-    showToast('เชื่อมต่อ Google Gemini API สำเร็จ! พร้อมสแกนบัตร');
+    showToast('เชื่อมต่อ ' + model + ' สำเร็จ! บันทึกและซิงค์แล้ว');
   } catch (e) {
     showToast('ทดสอบไม่ผ่าน: ' + (e.message || e), 'error');
   }

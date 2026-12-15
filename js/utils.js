@@ -275,6 +275,99 @@ function preprocessForOcr(img) {
   return canvas;
 }
 
+// Zone cropper for standard Thai National ID Card (1.586:1 aspect ratio)
+// mode: 'digits' (high-contrast Otsu for 13-digit CID) | 'thai' (soft grayscale preserving thin tone marks)
+function cropOcrZone(img, xPct, yPct, wPct, hPct, mode) {
+  const sx = Math.round(img.width * xPct);
+  const sy = Math.round(img.height * yPct);
+  const sw = Math.max(10, Math.round(img.width * wPct));
+  const sh = Math.max(10, Math.round(img.height * hPct));
+  const upscale = mode === 'digits' ? 2.5 : 2.0;
+  const dw = Math.min(2200, Math.round(sw * upscale));
+  const dh = Math.min(1200, Math.round(sh * upscale));
+
+  const canvas = document.createElement('canvas');
+  canvas.width = dw;
+  canvas.height = dh;
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, dw, dh);
+
+  if (mode === 'digits') {
+    ctx.filter = 'grayscale(100%) contrast(170%) brightness(108%)';
+    ctx.drawImage(img, sx, sy, sw, sh, 0, 0, dw, dh);
+    // Light Otsu binarization for crisp black digits
+    const imgData = ctx.getImageData(0, 0, dw, dh);
+    const d = imgData.data;
+    const hist = new Int32Array(256);
+    for (let i = 0; i < d.length; i += 4) hist[d[i]]++;
+    const total = dw * dh;
+    let sum = 0;
+    for (let t = 0; t < 256; t++) sum += t * hist[t];
+    let sumB = 0, wB = 0, varMax = 0, thr = 135;
+    for (let t = 0; t < 256; t++) {
+      wB += hist[t];
+      if (!wB) continue;
+      const wF = total - wB;
+      if (!wF) break;
+      sumB += t * hist[t];
+      const mB = sumB / wB, mF = (sum - sumB) / wF;
+      const v = wB * wF * (mB - mF) * (mB - mF);
+      if (v > varMax) { varMax = v; thr = t; }
+    }
+    for (let i = 0; i < d.length; i += 4) {
+      const val = d[i] > thr ? 255 : 0;
+      d[i] = val; d[i + 1] = val; d[i + 2] = val; d[i + 3] = 255;
+    }
+    ctx.putImageData(imgData, 0, 0);
+  } else {
+    // Soft grayscale + moderate contrast so thin Thai vowels/tone marks (ิ ี ่ ้ ๊ ๋ ั ็) survive intact
+    ctx.filter = 'grayscale(100%) contrast(135%) brightness(108%)';
+    ctx.drawImage(img, sx, sy, sw, sh, 0, 0, dw, dh);
+  }
+  return canvas;
+}
+
+function sanitizeThaiName(s) {
+  let v = String(s || '')
+    .replace(/ชื่อตัวและชื่อสกุล|ชื่อตัว|ชื่อสกุล|ชื่อ|Name|Last\s*name/gi, ' ')
+    .replace(/(ที่อยู่|หมู่ที่|หมู่|ต\.|ตำบล|อ\.|อำเภอ|จ\.|จังหวัด).*/, '')
+    .replace(/[^ก-๙\.\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  const m = v.match(/(นางสาว|นาวสาว|นางสว|น\.ส\.|นาย|นาบ|นาง|เด็กชาย|เด็กหญิง|ด\.ช\.|ด\.ญ\.)\s*([ก-๙]{2,})\s+([ก-๙]{2,})/);
+  if (m) return (normalizeThaiTitle(m[1]) + ' ' + m[2] + ' ' + m[3]).trim();
+  const m2 = v.match(/(นางสาว|น\.ส\.|นาย|นาง)([ก-๙]{2,})\s+([ก-๙]{2,})/);
+  if (m2) return (normalizeThaiTitle(m2[1]) + ' ' + m2[2] + ' ' + m2[3]).trim();
+  return v.split(' ').length >= 2 && v.length >= 5 ? v : '';
+}
+
+function sanitizeThaiAddress(s, excludeName) {
+  let v = String(s || '')
+    .replace(/ที่อยู่|ที่อยู|Address/gi, ' ')
+    .replace(/(วันออกบัตร|วัน(?:บัตร)?หมดอายุ|หมดอายุ|เจ้าพนักงานออกบัตร|ตลอดชีพ).*/, '')
+    .replace(/\r?\n/g, ' ')
+    .replace(/[^ก-๙0-9\/\.\-\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (excludeName) {
+    v = v.replace(excludeName, '').replace(/\s+/g, ' ').trim();
+  }
+  const houseMatch = v.match(/(\d+[\d\/]*\s+.*)/);
+  const out = (houseMatch ? houseMatch[1] : v).trim();
+  return out.length >= 8 ? out : '';
+}
+
+function parseThaiNameZone(raw) {
+  if (!raw) return '';
+  return sanitizeThaiName(raw);
+}
+
+function parseThaiAddressZone(raw) {
+  if (!raw) return '';
+  return sanitizeThaiAddress(raw);
+}
+
 function normalizeThaiTitle(t) {
   if (/^(น\.ส\.|นาวสาว|นางสว|นางสาว)$/.test(t)) return 'นางสาว';
   if (/^(นาบ|นาย)$/.test(t)) return 'นาย';

@@ -8,6 +8,9 @@ const STORE_NAME = 'contracts';
 const SETTINGS_KEY = 'agri_shop_settings';
 const FB_KEY = 'agri_firebase_config';
 const GEMINI_KEY_STORAGE = 'agri_gemini_api_key_local';
+const GEMINI_MODEL_STORAGE = 'agri_gemini_model_local';
+const DEFAULT_GEMINI_MODEL = 'gemini-3.5-flash';
+const FALLBACK_GEMINI_MODEL = 'gemini-2.5-flash';
 const SHOP_SETTINGS_DOC_ID = '_SHOP_SETTINGS_';
 
 const DEFAULT_FB_CONFIG = {
@@ -138,6 +141,18 @@ function setGeminiApiKey(key) {
   } catch (e) {}
 }
 
+function getGeminiModel() {
+  try { return (localStorage.getItem(GEMINI_MODEL_STORAGE) || DEFAULT_GEMINI_MODEL).trim() || DEFAULT_GEMINI_MODEL; } catch (e) { return DEFAULT_GEMINI_MODEL; }
+}
+
+function setGeminiModel(model) {
+  try {
+    const clean = String(model || '').trim();
+    if (clean) localStorage.setItem(GEMINI_MODEL_STORAGE, clean);
+    else localStorage.removeItem(GEMINI_MODEL_STORAGE);
+  } catch (e) {}
+}
+
 function formatShopContactLine(shop) {
   const s = shop || shopSettings;
   const parts = [];
@@ -231,6 +246,8 @@ async function pushSettingsCloud() {
       driveFolderName: shopSettings.driveFolderName || 'ระบบสินเชื่อปุ๋ยเกษตร',
       autoDriveSync: !!shopSettings.autoDriveSync,
       priceList: Array.isArray(shopSettings.priceList) ? shopSettings.priceList : [],
+      geminiApiKey: getGeminiApiKey() || '',
+      geminiModel: getGeminiModel() || DEFAULT_GEMINI_MODEL,
       updatedAt: shopSettings.updatedAt || new Date().toISOString()
     };
     await fsdb.collection('contracts').doc(SHOP_SETTINGS_DOC_ID).set(payload);
@@ -332,9 +349,13 @@ async function syncAll() {
         if (cloudSettingsDoc.driveFolderName) shopSettings.driveFolderName = cloudSettingsDoc.driveFolderName;
         if (typeof cloudSettingsDoc.autoDriveSync === 'boolean') shopSettings.autoDriveSync = cloudSettingsDoc.autoDriveSync;
         if (Array.isArray(cloudSettingsDoc.priceList) && cloudSettingsDoc.priceList.length > 0) shopSettings.priceList = cloudSettingsDoc.priceList;
+        if (cloudSettingsDoc.geminiApiKey != null) setGeminiApiKey(cloudSettingsDoc.geminiApiKey);
+        if (cloudSettingsDoc.geminiModel) setGeminiModel(cloudSettingsDoc.geminiModel);
         shopSettings.updatedAt = cloudSettingsDoc.updatedAt;
         try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(shopSettings)); } catch (e) {}
         applyShopHeaderUI();
+        if (typeof updateOcrModeBadge === 'function') updateOcrModeBadge();
+        if (typeof updateGeminiStatusUI === 'function') updateGeminiStatusUI();
       } else if (localTime > cloudTime) {
         await pushSettingsCloud();
       }
