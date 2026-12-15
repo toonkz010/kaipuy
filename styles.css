@@ -1,0 +1,57 @@
+@media print {
+  body * { visibility: hidden !important; }
+  #printArea, #printArea * { visibility: visible !important; }
+  #printArea {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 100%;
+    margin: 0;
+    padding: 10mm 14mm;
+    background: #ffffff;
+    color: #000000;
+  }
+  .no-print { display: none !important; }
+  @page { size: A4 portrait; margin: 8mm; }
+}
+
+input, select, textarea, button {
+  touch-action: manipulation;
+}
+
+.ocr-filled {
+  background-color: #fffbeb !important;
+  border-color: #f59e0b !important;
+}
+
+/* Signature canvas */
+.sig-canvas {
+  touch-action: none;
+  cursor: crosshair;
+  background-color: #ffffff;
+  background-image: radial-gradient(#e2e8f0 1px, transparent 1px);
+  background-size: 16px 16px;
+}
+
+/* Offscreen PDF render stage */
+#pdfRenderStage {
+  position: fixed;
+  left: -99999px;
+  top: 0;
+  width: 794px; /* A4 width at 96 DPI */
+  background: #ffffff;
+  color: #000000;
+  padding: 36px 44px;
+  box-sizing: border-box;
+  z-index: -1;
+}
+
+/* Subtle scrollbar */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-thumb {
+  background: #cbd5e1;
+  border-radius: 999px;
+}

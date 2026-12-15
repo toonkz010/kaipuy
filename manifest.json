@@ -1,0 +1,18 @@
+{
+  "name": "ระบบสินเชื่อปุ๋ยเกษตร",
+  "short_name": "สินเชื่อปุ๋ย",
+  "description": "ระบบบริหารสัญญาซื้อเชื่อปุ๋ยเกษตร สต็อก ผ่อนชำระ พิมพ์สัญญา A4/PDF และซิงค์ Google Drive",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#f1f5f9",
+  "theme_color": "#047857",
+  "orientation": "portrait",
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
