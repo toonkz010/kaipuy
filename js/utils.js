@@ -79,8 +79,16 @@ function getPaidAmount(c) {
   return 0;
 }
 
+function formatDueText(c) {
+  if (!c) return '-';
+  if (c.dueSeason && String(c.dueSeason).trim()) return String(c.dueSeason).trim();
+  if (c.dueDate) return formatThaiDate(parseDateStr(c.dueDate));
+  return '-';
+}
+
 function daysOverdue(c) {
   if (!c || c.status === 'PAID') return 0;
+  if (!c.dueDate) return 0;
   const baseRemaining = getContractTotal(c) - getPaidAmount(c);
   if (baseRemaining <= 0.01) return 0;
   const due = parseDateStr(c.dueDate);

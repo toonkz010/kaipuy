@@ -50,15 +50,20 @@ window.addEventListener('DOMContentLoaded', async function() {
 });
 
 function setDefaultDueDate() {
-  const defDue = new Date();
-  defDue.setMonth(defDue.getMonth() + 6);
-  document.getElementById('dueDate').value = toLocalISO(defDue);
-  autoCalcInterestMonths();
+  const dueEl = document.getElementById('dueDate');
+  const seasonEl = document.getElementById('dueSeasonSelect');
+  if (seasonEl) seasonEl.value = '';
+  if (dueEl) {
+    const defDue = new Date();
+    defDue.setMonth(defDue.getMonth() + 6);
+    dueEl.value = toLocalISO(defDue);
+    dueEl.disabled = false;
+  }
+  updateDueSeasonUI();
 }
 
 function applyDefaultFinancialsToForm() {
   document.getElementById('contractDiscount').value = '';
-  document.getElementById('interestRateInput').value = shopSettings.defaultInterestRate || '';
   document.getElementById('lateFeeTypeInput').value = shopSettings.defaultLateFeeType || 'none';
   document.getElementById('lateFeeValueInput').value = shopSettings.defaultLateFeeValue || '';
   onLateFeeTypeChange();
@@ -99,6 +104,7 @@ function refreshAllViews() {
   updateCustomerCountBadge();
   updateDrivePill();
   if (!document.getElementById('tabCustomers').classList.contains('hidden')) renderCustomerList();
+  if (!document.getElementById('tabPrices').classList.contains('hidden')) renderPriceTable();
   if (!document.getElementById('contractFilterModal').classList.contains('hidden')) renderFilteredContracts();
   if (activePaymentContractId && !document.getElementById('paymentModal').classList.contains('hidden')) {
     renderPaymentModalBody();
@@ -110,10 +116,10 @@ function updateDrivePill() {
   if (!pill) return;
   if (isDriveConfigured()) {
     pill.className = 'text-[10px] px-2 py-1 rounded-full bg-blue-500/85 text-white flex items-center gap-1';
-    pill.innerHTML = '<i class="fa-brands fa-google-drive"></i><span>Drive พร้อม</span>';
+    pill.innerHTML = '<i class="fa-brands fa-google-drive"></i><span class="hidden sm:inline">Drive พร้อม</span>';
   } else {
     pill.className = 'text-[10px] px-2 py-1 rounded-full bg-slate-500/50 text-white/90 flex items-center gap-1';
-    pill.innerHTML = '<i class="fa-brands fa-google-drive"></i><span>ยังไม่เชื่อม</span>';
+    pill.innerHTML = '<i class="fa-brands fa-google-drive"></i><span class="hidden sm:inline">ยังไม่เชื่อม</span>';
   }
 }
 
@@ -131,8 +137,10 @@ function saveFormDraft() {
   try {
     const items = [];
     document.querySelectorAll('.fertilizer-item-row').forEach(function(row) {
+      const vals = getRowFormulaAndBrand(row);
       items.push({
-        formula: row.querySelector('.formula-input').value || '',
+        formula: vals.formula,
+        brand: vals.brand,
         bags: row.querySelector('.bags-input').value || '',
         price: row.querySelector('.price-input').value || ''
       });
@@ -143,10 +151,9 @@ function saveFormDraft() {
       customerPhone: document.getElementById('customerPhone').value || '',
       customerAddress: document.getElementById('customerAddress').value || '',
       dueDate: document.getElementById('dueDate').value || '',
+      dueSeason: document.getElementById('dueSeasonSelect').value || '',
       notes: document.getElementById('contractNotes').value || '',
       discount: document.getElementById('contractDiscount').value || '',
-      interestRate: document.getElementById('interestRateInput').value || '',
-      interestMonths: document.getElementById('interestMonthsInput').value || '',
       lateFeeType: document.getElementById('lateFeeTypeInput').value || 'none',
       lateFeeValue: document.getElementById('lateFeeValueInput').value || '',
       saleType: currentSaleType,
@@ -169,11 +176,16 @@ function restoreFormDraft() {
     document.getElementById('customerName').value = d.customerName || '';
     document.getElementById('customerPhone').value = d.customerPhone || '';
     document.getElementById('customerAddress').value = d.customerAddress || '';
-    if (d.dueDate) document.getElementById('dueDate').value = d.dueDate;
+    if (d.dueSeason) {
+      document.getElementById('dueSeasonSelect').value = d.dueSeason;
+      document.getElementById('dueDate').value = '';
+    } else if (d.dueDate) {
+      document.getElementById('dueSeasonSelect').value = '';
+      document.getElementById('dueDate').value = d.dueDate;
+    }
+    updateDueSeasonUI();
     document.getElementById('contractNotes').value = d.notes || '';
     document.getElementById('contractDiscount').value = d.discount || '';
-    if (d.interestRate !== '') document.getElementById('interestRateInput').value = d.interestRate;
-    if (d.interestMonths !== '') document.getElementById('interestMonthsInput').value = d.interestMonths;
     if (d.lateFeeType) document.getElementById('lateFeeTypeInput').value = d.lateFeeType;
     if (d.lateFeeValue !== '') document.getElementById('lateFeeValueInput').value = d.lateFeeValue;
     onLateFeeTypeChange();
@@ -570,21 +582,78 @@ function setSaleType(type, updateExistingRows) {
   }
   if (updateExistingRows !== false) {
     document.querySelectorAll('.fertilizer-item-row').forEach(function(row) {
-      onFormulaInput(row.id, true);
+      onProductSelectChange(row.id, true);
     });
   }
   scheduleSaveFormDraft();
 }
 
+function formatItemLabel(it) {
+  return (it.formula || '') + (it.brand ? ' (' + it.brand + ')' : '');
+}
+
+function buildProductSelectOptionsHtml(selectedId) {
+  let html = '<option value="">-- เลือกสูตร / ยี่ห้อปุ๋ย --</option>';
+  getPriceList().forEach(function(p) {
+    const label = formatItemLabel(p) + ' — เซ็นต์ ฿' + money(p.creditPrice) + ' / สด ฿' + money(p.cashPrice);
+    const sel = (selectedId && selectedId === p.id) ? ' selected' : '';
+    html += '<option value="' + esc(p.id) + '"' + sel + '>' + esc(label) + '</option>';
+  });
+  html += '<option value="__CUSTOM__"' + (selectedId === '__CUSTOM__' ? ' selected' : '') + '>+ พิมพ์สูตร / ยี่ห้อเอง...</option>';
+  return html;
+}
+
+function buildBrandOptionsHtml() {
+  const seen = new Set(COMMON_BRANDS);
+  getPriceList().forEach(function(p) { if (p.brand) seen.add(p.brand); });
+  let html = '';
+  seen.forEach(function(b) { html += '<option value="' + esc(b) + '"></option>'; });
+  return html;
+}
+
+function findPriceMatchForItem(formula, brand) {
+  const fLow = (formula || '').trim().toLowerCase();
+  const bLow = (brand || '').trim().toLowerCase();
+  if (!fLow) return null;
+  const list = getPriceList();
+  let match = list.find(function(p) {
+    return (p.formula || '').trim().toLowerCase() === fLow && (p.brand || '').trim().toLowerCase() === bLow;
+  });
+  if (!match && !bLow) {
+    match = list.find(function(p) { return (p.formula || '').trim().toLowerCase() === fLow; });
+  }
+  return match || null;
+}
+
+function getRowFormulaAndBrand(row) {
+  const sel = row.querySelector('.product-select');
+  const val = sel ? sel.value : '';
+  if (val && val !== '__CUSTOM__') {
+    const item = getPriceList().find(function(p) { return p.id === val; });
+    if (item) return { formula: item.formula || '', brand: item.brand || '' };
+  }
+  return {
+    formula: row.querySelector('.formula-input') ? row.querySelector('.formula-input').value.trim() : '',
+    brand: row.querySelector('.brand-input') ? row.querySelector('.brand-input').value.trim() : ''
+  };
+}
+
 function addFertilizerRow(prefill) {
   const container = document.getElementById('fertilizerItemsList');
   const rowId = 'row_' + Date.now() + '_' + Math.random().toString(36).substr(2, 4);
-  let optionsHtml = '';
-  getPriceList().forEach(function(p) {
-    optionsHtml += '<option value="' + esc(p.formula) + '">' + esc(p.formula) + ' (สด ฿' + money(p.cashPrice) + ' | เซ็นต์ ฿' + money(p.creditPrice) + ')</option>';
-  });
 
+  let initSel = '';
+  let showCustom = false;
+  if (prefill && prefill.formula) {
+    const matched = findPriceMatchForItem(prefill.formula, prefill.brand);
+    if (matched) initSel = matched.id;
+    else { initSel = '__CUSTOM__'; showCustom = true; }
+  }
+
+  const optionsHtml = buildProductSelectOptionsHtml(initSel);
+  const brandOptionsHtml = buildBrandOptionsHtml();
   const formulaVal = prefill && prefill.formula ? esc(prefill.formula) : '';
+  const brandVal = prefill && prefill.brand ? esc(prefill.brand) : '';
   const bagsVal = prefill && prefill.bags ? prefill.bags : '';
   const priceVal = prefill && prefill.price ? prefill.price : '';
 
@@ -592,29 +661,38 @@ function addFertilizerRow(prefill) {
     '<div id="' + rowId + '" class="fertilizer-item-row bg-slate-50 border border-slate-200 rounded-xl p-3 relative space-y-2">' +
       '<div class="flex items-center justify-between gap-2">' +
         '<div class="flex items-center gap-1.5 flex-wrap">' +
-          '<span class="text-xs font-bold text-slate-700">สูตรปุ๋ย</span>' +
+          '<span class="text-xs font-bold text-slate-700">เลือกปุ๋ย</span>' +
           '<span class="price-hint hidden text-[10px] px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200"></span>' +
         '</div>' +
         '<button type="button" onclick="removeFertilizerRow(\'' + rowId + '\')" class="text-red-500 hover:text-red-700 text-xs shrink-0">' +
           '<i class="fa-solid fa-trash-can"></i> ลบ' +
         '</button>' +
       '</div>' +
-      '<div class="grid grid-cols-1 sm:grid-cols-2 gap-2">' +
+      '<div>' +
+        '<select onchange="onProductSelectChange(\'' + rowId + '\', true)"' +
+          ' class="product-select w-full px-2.5 py-2 text-xs font-semibold border rounded-lg bg-white border-slate-300 focus:outline-none focus:ring-2 focus:ring-emerald-500">' +
+          optionsHtml +
+        '</select>' +
+      '</div>' +
+      '<div class="custom-formula-wrap grid grid-cols-2 gap-2 ' + (showCustom ? '' : 'hidden') + '">' +
+        '<input type="text" value="' + formulaVal + '" placeholder="พิมพ์สูตรปุ๋ย เช่น 15-15-15"' +
+          ' class="formula-input w-full px-2.5 py-1.5 text-xs border rounded-lg bg-white border-slate-300 focus:outline-none focus:ring-1 focus:ring-emerald-500">' +
         '<div>' +
-          '<input type="text" list="formulaList_' + rowId + '" value="' + formulaVal + '" placeholder="เลือกหรือพิมพ์สูตร..."' +
-            ' oninput="onFormulaInput(\'' + rowId + '\', false)" onchange="onFormulaInput(\'' + rowId + '\', false)"' +
-            ' class="formula-input w-full px-2.5 py-1.5 text-xs border rounded-lg bg-white border-slate-300 focus:outline-none focus:ring-1 focus:ring-emerald-500">' +
-          '<datalist id="formulaList_' + rowId + '">' + optionsHtml + '</datalist>' +
+          '<input type="text" list="brandList_' + rowId + '" value="' + brandVal + '" placeholder="พิมพ์ยี่ห้อ เช่น ตรากระต่าย"' +
+            ' class="brand-input w-full px-2.5 py-1.5 text-xs border rounded-lg bg-white border-slate-300 focus:outline-none focus:ring-1 focus:ring-emerald-500">' +
+          '<datalist id="brandList_' + rowId + '" class="brand-dl">' + brandOptionsHtml + '</datalist>' +
         '</div>' +
-        '<div class="grid grid-cols-2 gap-2">' +
-          '<div>' +
-            '<input type="number" inputmode="decimal" min="0.1" step="any" value="' + bagsVal + '" placeholder="จำนวน (กส.)" oninput="calculateTotals()"' +
-              ' class="bags-input w-full px-2.5 py-1.5 text-xs border rounded-lg bg-white border-slate-300 focus:outline-none text-center font-semibold">' +
-          '</div>' +
-          '<div>' +
-            '<input type="number" inputmode="decimal" min="0" step="any" value="' + priceVal + '" placeholder="ราคา/กส." oninput="calculateTotals()"' +
-              ' class="price-input w-full px-2.5 py-1.5 text-xs border rounded-lg bg-white border-slate-300 focus:outline-none text-right font-semibold">' +
-          '</div>' +
+      '</div>' +
+      '<div class="grid grid-cols-2 gap-2">' +
+        '<div>' +
+          '<label class="block text-[10px] font-semibold text-slate-500 mb-0.5">จำนวน (กระสอบ)</label>' +
+          '<input type="number" inputmode="decimal" min="0.1" step="any" value="' + bagsVal + '" placeholder="เช่น 10" oninput="calculateTotals()"' +
+            ' class="bags-input w-full px-2.5 py-2 text-sm border rounded-lg bg-white border-slate-300 focus:outline-none focus:ring-1 focus:ring-emerald-500 text-center font-bold">' +
+        '</div>' +
+        '<div>' +
+          '<label class="block text-[10px] font-semibold text-slate-500 mb-0.5">ราคา / กระสอบ (บาท)</label>' +
+          '<input type="number" inputmode="decimal" min="0" step="any" value="' + priceVal + '" placeholder="เช่น 950" oninput="calculateTotals()"' +
+            ' class="price-input w-full px-2.5 py-2 text-sm border rounded-lg bg-white border-slate-300 focus:outline-none focus:ring-1 focus:ring-emerald-500 text-right font-bold">' +
         '</div>' +
       '</div>' +
       '<div class="text-right text-xs text-slate-600 font-bold">' +
@@ -622,19 +700,27 @@ function addFertilizerRow(prefill) {
       '</div>' +
     '</div>';
   container.insertAdjacentHTML('beforeend', rowHtml);
-  if (prefill && prefill.formula) onFormulaInput(rowId, false, true);
+  if (initSel && initSel !== '__CUSTOM__') onProductSelectChange(rowId, false, true);
   calculateTotals();
 }
 
-function onFormulaInput(rowId, forceUpdatePrice, keepExistingPrice) {
+function onProductSelectChange(rowId, forceUpdatePrice, keepExistingPrice) {
   const row = document.getElementById(rowId);
   if (!row) return;
-  const val = (row.querySelector('.formula-input').value || '').trim().toLowerCase();
+  const sel = row.querySelector('.product-select');
+  const customWrap = row.querySelector('.custom-formula-wrap');
   const hint = row.querySelector('.price-hint');
   const priceEl = row.querySelector('.price-input');
-  const match = getPriceList().find(function(p) {
-    return (p.formula || '').trim().toLowerCase() === val;
-  });
+  const val = sel ? sel.value : '';
+
+  if (val === '__CUSTOM__') {
+    if (customWrap) customWrap.classList.remove('hidden');
+    if (hint) hint.classList.add('hidden');
+    return;
+  }
+  if (customWrap) customWrap.classList.add('hidden');
+
+  const match = getPriceList().find(function(p) { return p.id === val; });
   if (match) {
     const targetPrice = currentSaleType === 'cash' ? (parseFloat(match.cashPrice) || 0) : (parseFloat(match.creditPrice) || 0);
     if (!keepExistingPrice && (forceUpdatePrice || !priceEl.value || parseFloat(priceEl.value) === 0) && targetPrice > 0) {
@@ -650,65 +736,67 @@ function onFormulaInput(rowId, forceUpdatePrice, keepExistingPrice) {
   }
 }
 
-function openPriceCatalogModal() {
-  editingPriceItemId = null;
-  document.getElementById('priceFormulaInput').value = '';
-  document.getElementById('priceCashInput').value = '';
-  document.getElementById('priceCreditInput').value = '';
-  document.getElementById('priceCatalogSubmitBtn').innerText = 'เพิ่มสูตรและราคาปุ๋ย';
-  renderPriceCatalogList();
-  document.getElementById('priceCatalogModal').classList.remove('hidden');
-}
-
-function closePriceCatalogModal() {
-  document.getElementById('priceCatalogModal').classList.add('hidden');
-  // อัปเดต datalist ในแถวฟอร์มที่เปิดอยู่
-  refreshFormDatalists();
+function openPriceCatalogTab() {
+  switchTab('prices');
 }
 
 function refreshFormDatalists() {
-  let optionsHtml = '';
-  getPriceList().forEach(function(p) {
-    optionsHtml += '<option value="' + esc(p.formula) + '">' + esc(p.formula) + ' (สด ฿' + money(p.cashPrice) + ' | เซ็นต์ ฿' + money(p.creditPrice) + ')</option>';
+  const bHtml = buildBrandOptionsHtml();
+  document.querySelectorAll('.fertilizer-item-row select.product-select').forEach(function(sel) {
+    const prev = sel.value;
+    sel.innerHTML = buildProductSelectOptionsHtml(prev);
   });
-  document.querySelectorAll('.fertilizer-item-row datalist').forEach(function(dl) {
-    dl.innerHTML = optionsHtml;
-  });
+  document.querySelectorAll('.fertilizer-item-row datalist.brand-dl').forEach(function(dl) { dl.innerHTML = bHtml; });
+  const priceBrandDl = document.getElementById('priceBrandOptions');
+  if (priceBrandDl) priceBrandDl.innerHTML = bHtml;
 }
 
-function renderPriceCatalogList() {
-  const container = document.getElementById('priceCatalogList');
-  if (!container) return;
-  const list = getPriceList();
+function renderPriceTable() {
+  const tbody = document.getElementById('priceTableBody');
+  const countEl = document.getElementById('priceTableCount');
+  if (!tbody) return;
+  refreshFormDatalists();
+  const q = (document.getElementById('priceSearchInput') ? document.getElementById('priceSearchInput').value : '').toLowerCase().trim();
+  const list = getPriceList().filter(function(p) {
+    return !q ||
+      (p.formula || '').toLowerCase().indexOf(q) !== -1 ||
+      (p.brand || '').toLowerCase().indexOf(q) !== -1;
+  });
+  if (countEl) countEl.innerText = list.length + ' รายการ';
   if (list.length === 0) {
-    container.innerHTML = '<p class="text-xs text-slate-400 text-center py-4">ยังไม่มีรายการราคาปุ๋ย</p>';
+    tbody.innerHTML = '<tr><td colspan="5" class="py-8 text-center text-slate-400 text-xs">ไม่พบรายการราคาปุ๋ย</td></tr>';
     return;
   }
   let html = '';
   list.forEach(function(p) {
+    const cash = parseFloat(p.cashPrice) || 0;
+    const credit = parseFloat(p.creditPrice) || 0;
+    const diff = Math.round((credit - cash) * 100) / 100;
+    const diffTxt = diff > 0 ? '+฿' + money(diff) : (diff < 0 ? '-฿' + money(Math.abs(diff)) : '฿0');
     html +=
-      '<div class="bg-slate-50 border border-slate-200 rounded-xl p-3 flex items-center justify-between gap-2">' +
-        '<div class="min-w-0">' +
-          '<div class="font-bold text-slate-800 text-xs truncate">' + esc(p.formula) + '</div>' +
-          '<div class="flex flex-wrap gap-2 mt-1 text-[11px]">' +
-            '<span class="bg-blue-50 text-blue-700 border border-blue-200 px-2 py-0.5 rounded-md font-semibold">เงินสด: ฿' + money(p.cashPrice) + '</span>' +
-            '<span class="bg-emerald-50 text-emerald-700 border border-emerald-200 px-2 py-0.5 rounded-md font-semibold">เงินเซ็นต์: ฿' + money(p.creditPrice) + '</span>' +
-          '</div>' +
-        '</div>' +
-        '<div class="flex items-center gap-1 shrink-0">' +
-          '<button type="button" onclick="editPriceCatalogItem(\'' + esc(p.id) + '\')" class="w-7 h-7 rounded-lg bg-amber-50 text-amber-700 border border-amber-200 text-xs"><i class="fa-solid fa-pen"></i></button>' +
-          '<button type="button" onclick="deletePriceCatalogItem(\'' + esc(p.id) + '\')" class="w-7 h-7 rounded-lg bg-red-50 text-red-600 border border-red-200 text-xs"><i class="fa-solid fa-trash-can"></i></button>' +
-        '</div>' +
-      '</div>';
+      '<tr class="border-b border-slate-100 hover:bg-slate-50">' +
+        '<td class="py-2.5 px-2.5">' +
+          '<div class="font-bold text-slate-800 text-xs">' + esc(p.formula) + '</div>' +
+          (p.brand ? '<div class="text-[10px] text-slate-500">' + esc(p.brand) + '</div>' : '') +
+        '</td>' +
+        '<td class="py-2.5 px-2 text-right font-bold text-blue-700 text-xs whitespace-nowrap">฿' + money(cash) + '</td>' +
+        '<td class="py-2.5 px-2 text-right font-bold text-emerald-700 text-xs whitespace-nowrap">฿' + money(credit) + '</td>' +
+        '<td class="hidden sm:table-cell py-2.5 px-2 text-right text-[11px] font-semibold text-amber-700 whitespace-nowrap">' + diffTxt + '</td>' +
+        '<td class="py-2.5 px-2 text-center whitespace-nowrap">' +
+          '<button type="button" onclick="editPriceCatalogItem(\'' + esc(p.id) + '\')" class="w-7 h-7 rounded-lg bg-amber-50 text-amber-700 border border-amber-200 text-[11px] mr-1" title="แก้ไข"><i class="fa-solid fa-pen"></i></button>' +
+          '<button type="button" onclick="deletePriceCatalogItem(\'' + esc(p.id) + '\')" class="w-7 h-7 rounded-lg bg-red-50 text-red-600 border border-red-200 text-[11px]" title="ลบ"><i class="fa-solid fa-trash-can"></i></button>' +
+        '</td>' +
+      '</tr>';
   });
-  container.innerHTML = html;
+  tbody.innerHTML = html;
 }
 
 function savePriceCatalogItem() {
   const formula = document.getElementById('priceFormulaInput').value.trim();
+  const brand = document.getElementById('priceBrandInput').value.trim();
   const cashPrice = Math.max(0, parseFloat(document.getElementById('priceCashInput').value) || 0);
   const creditPrice = Math.max(0, parseFloat(document.getElementById('priceCreditInput').value) || 0);
-  if (!formula) { showToast('กรุณากรอกชื่อสูตรปุ๋ย', 'error'); return; }
+  if (!formula) { showToast('กรุณากรอกสูตรปุ๋ย', 'error'); return; }
   if (cashPrice <= 0 && creditPrice <= 0) { showToast('กรุณากรอกราคาเงินสดหรือราคาเงินเซ็นต์', 'error'); return; }
 
   const list = getPriceList().slice();
@@ -716,15 +804,18 @@ function savePriceCatalogItem() {
     const item = list.find(function(x) { return x.id === editingPriceItemId; });
     if (item) {
       item.formula = formula;
+      item.brand = brand;
       item.cashPrice = cashPrice;
       item.creditPrice = creditPrice;
     }
     editingPriceItemId = null;
-    document.getElementById('priceCatalogSubmitBtn').innerText = 'เพิ่มสูตรและราคาปุ๋ย';
+    document.getElementById('priceCatalogSubmitBtn').innerText = 'เพิ่มสูตรลงตารางราคา';
+    document.getElementById('priceCancelEditBtn').classList.add('hidden');
   } else {
     list.push({
       id: 'f_' + Date.now() + '_' + Math.random().toString(36).substr(2, 4),
       formula: formula,
+      brand: brand,
       cashPrice: cashPrice,
       creditPrice: creditPrice
     });
@@ -733,9 +824,10 @@ function savePriceCatalogItem() {
   persistSettings(true);
   if (isDriveConfigured()) autoBackupToDrive();
   document.getElementById('priceFormulaInput').value = '';
+  document.getElementById('priceBrandInput').value = '';
   document.getElementById('priceCashInput').value = '';
   document.getElementById('priceCreditInput').value = '';
-  renderPriceCatalogList();
+  renderPriceTable();
   refreshFormDatalists();
   showToast('บันทึกราคาปุ๋ยและซิงค์แล้ว');
 }
@@ -745,10 +837,23 @@ function editPriceCatalogItem(id) {
   if (!item) return;
   editingPriceItemId = id;
   document.getElementById('priceFormulaInput').value = item.formula || '';
+  document.getElementById('priceBrandInput').value = item.brand || '';
   document.getElementById('priceCashInput').value = item.cashPrice || '';
   document.getElementById('priceCreditInput').value = item.creditPrice || '';
   document.getElementById('priceCatalogSubmitBtn').innerText = 'บันทึกการแก้ไขราคา';
+  document.getElementById('priceCancelEditBtn').classList.remove('hidden');
   document.getElementById('priceFormulaInput').focus();
+  window.scrollTo(0, 0);
+}
+
+function cancelEditPriceItem() {
+  editingPriceItemId = null;
+  document.getElementById('priceFormulaInput').value = '';
+  document.getElementById('priceBrandInput').value = '';
+  document.getElementById('priceCashInput').value = '';
+  document.getElementById('priceCreditInput').value = '';
+  document.getElementById('priceCatalogSubmitBtn').innerText = 'เพิ่มสูตรลงตารางราคา';
+  document.getElementById('priceCancelEditBtn').classList.add('hidden');
 }
 
 function deletePriceCatalogItem(id) {
@@ -757,7 +862,7 @@ function deletePriceCatalogItem(id) {
   shopSettings.priceList = getPriceList().filter(function(x) { return x.id !== id; });
   persistSettings(true);
   if (isDriveConfigured()) autoBackupToDrive();
-  renderPriceCatalogList();
+  renderPriceTable();
   refreshFormDatalists();
   showToast('ลบรายการราคาปุ๋ยแล้ว');
 }
@@ -771,19 +876,6 @@ function removeFertilizerRow(rowId) {
   if (el) el.remove();
   calculateTotals();
   scheduleSaveFormDraft();
-}
-
-function autoCalcInterestMonths() {
-  const dueStr = document.getElementById('dueDate').value;
-  if (!dueStr) return;
-  const due = parseDateStr(dueStr);
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-  const diffDays = Math.max(0, Math.round((due - today) / 86400000));
-  const months = Math.max(1, Math.round((diffDays / 30) * 10) / 10);
-  const el = document.getElementById('interestMonthsInput');
-  if (el) el.value = months;
-  calculateTotals();
 }
 
 function onLateFeeTypeChange() {
@@ -810,47 +902,45 @@ function calculateTotals() {
   });
 
   const discount = Math.max(0, parseFloat(document.getElementById('contractDiscount').value) || 0);
-  const afterDiscount = Math.max(0, subtotalAmount - discount);
-  const interestRate = Math.max(0, parseFloat(document.getElementById('interestRateInput').value) || 0);
-  const interestMonths = Math.max(0, parseFloat(document.getElementById('interestMonthsInput').value) || 0);
-  const interestAmount = interestRate > 0 ? Math.round(afterDiscount * (interestRate / 100) * (interestMonths || 1) * 100) / 100 : 0;
-  const grandTotal = Math.round((afterDiscount + interestAmount) * 100) / 100;
+  const grandTotal = Math.max(0, Math.round((subtotalAmount - discount) * 100) / 100);
 
   document.getElementById('totalBagsDisplay').innerText = money(totalBags) + ' กระสอบ';
   document.getElementById('subtotalDisplay').innerText = '฿ ' + money(subtotalAmount);
-  document.getElementById('interestAmountDisplay').innerText = '฿ ' + money(interestAmount);
+  document.getElementById('discountSummaryDisplay').innerText = '฿ ' + money(discount);
   document.getElementById('grandTotalDisplay').innerText = '฿ ' + money(grandTotal);
 
   return {
     totalBags: Math.round(totalBags * 100) / 100,
     subtotalAmount: Math.round(subtotalAmount * 100) / 100,
     discount: Math.round(discount * 100) / 100,
-    interestRate: interestRate,
-    interestMonths: interestMonths,
-    interestAmount: interestAmount,
+    interestRate: 0,
+    interestMonths: 0,
+    interestAmount: 0,
     grandTotal: grandTotal
   };
 }
 
-function selectSeason(val) {
-  if (!val) return;
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-  let due = new Date();
-  if (val.indexOf('ข้าวนาปี') !== -1) {
-    due = new Date(today.getFullYear(), 11, 15);
-    if (due < today) due.setFullYear(today.getFullYear() + 1);
-  } else if (val.indexOf('ข้าวนาปรัง') !== -1) {
-    due = new Date(today.getFullYear(), 4, 15);
-    if (due < today) due.setFullYear(today.getFullYear() + 1);
-  } else if (val.indexOf('ตัดอ้อย') !== -1) {
-    due = new Date(today.getFullYear(), 2, 31);
-    if (due < today) due.setFullYear(today.getFullYear() + 1);
+function updateDueSeasonUI() {
+  const season = document.getElementById('dueSeasonSelect').value;
+  const dueEl = document.getElementById('dueDate');
+  const noteEl = document.getElementById('dueSeasonAutoBadge');
+  if (season) {
+    dueEl.value = '';
+    dueEl.disabled = true;
+    dueEl.classList.add('opacity-50');
+    if (noteEl) {
+      noteEl.innerText = 'กำหนดชำระอัตโนมัติ: ช่วง' + season + ' (ไม่ต้องลงวันที่)';
+      noteEl.classList.remove('hidden');
+    }
   } else {
-    due = new Date(today); due.setMonth(today.getMonth() + 6);
+    dueEl.disabled = false;
+    dueEl.classList.remove('opacity-50');
+    if (noteEl) noteEl.classList.add('hidden');
   }
-  document.getElementById('dueDate').value = toLocalISO(due);
-  autoCalcInterestMonths();
+}
+
+function selectSeason(val) {
+  updateDueSeasonUI();
   scheduleSaveFormDraft();
 }
 
@@ -874,6 +964,7 @@ async function saveContract(mode) {
   const customerPhone = document.getElementById('customerPhone').value.trim();
   const customerAddress = document.getElementById('customerAddress').value.trim();
   const dueDate = document.getElementById('dueDate').value;
+  const dueSeason = document.getElementById('dueSeasonSelect').value || '';
   const notes = document.getElementById('contractNotes').value.trim();
   const lateFeeType = document.getElementById('lateFeeTypeInput').value || 'none';
   const lateFeeValue = Math.max(0, parseFloat(document.getElementById('lateFeeValueInput').value) || 0);
@@ -892,22 +983,25 @@ async function saveContract(mode) {
     document.getElementById('customerName').focus();
     return;
   }
-  if (!dueDate) {
-    showToast('กรุณาระบุวันครบกำหนดชำระ', 'error');
-    document.getElementById('dueDate').focus();
+  if (!dueSeason && !dueDate) {
+    showToast('กรุณาเลือกช่วงเก็บเกี่ยว หรือระบุวันครบกำหนดชำระ', 'error');
+    document.getElementById('dueSeasonSelect').focus();
     return;
   }
 
   const items = [];
   let missingPrice = false;
   document.querySelectorAll('.fertilizer-item-row').forEach(function(row) {
-    const formula = row.querySelector('.formula-input').value.trim();
+    const vals = getRowFormulaAndBrand(row);
+    const formula = vals.formula;
+    const brand = vals.brand;
     const bags = parseFloat(row.querySelector('.bags-input').value) || 0;
     const price = parseFloat(row.querySelector('.price-input').value) || 0;
     if (formula && bags > 0) {
       if (price <= 0) missingPrice = true;
       items.push({
         formula: formula,
+        brand: brand,
         bags: bags,
         price: price,
         subtotal: Math.round(bags * price * 100) / 100
@@ -956,7 +1050,8 @@ async function saveContract(mode) {
     targetContract.grandTotal = totals.grandTotal;
     targetContract.lateFeeType = lateFeeType;
     targetContract.lateFeeValue = lateFeeValue;
-    targetContract.dueDate = dueDate;
+    targetContract.dueDate = dueSeason ? '' : dueDate;
+    targetContract.dueSeason = dueSeason;
     targetContract.notes = notes;
     targetContract.cardPhoto = cardPhotoBase64;
     targetContract.pickupPhoto = pickupPhotoBase64;
@@ -991,7 +1086,8 @@ async function saveContract(mode) {
       grandTotal: totals.grandTotal,
       lateFeeType: lateFeeType,
       lateFeeValue: lateFeeValue,
-      dueDate: dueDate,
+      dueDate: dueSeason ? '' : dueDate,
+      dueSeason: dueSeason,
       notes: notes,
       cardPhoto: cardPhotoBase64,
       pickupPhoto: pickupPhotoBase64,
@@ -1043,11 +1139,11 @@ async function editContractById(id) {
   document.getElementById('customerName').value = c.customer.name || '';
   document.getElementById('customerPhone').value = c.customer.phone || '';
   document.getElementById('customerAddress').value = c.customer.address || '';
-  document.getElementById('dueDate').value = c.dueDate || '';
+  document.getElementById('dueSeasonSelect').value = c.dueSeason || '';
+  document.getElementById('dueDate').value = c.dueSeason ? '' : (c.dueDate || '');
+  updateDueSeasonUI();
   document.getElementById('contractNotes').value = c.notes || '';
   document.getElementById('contractDiscount').value = c.discount || '';
-  document.getElementById('interestRateInput').value = c.interestRate || '';
-  document.getElementById('interestMonthsInput').value = c.interestMonths || '';
   document.getElementById('lateFeeTypeInput').value = c.lateFeeType || 'none';
   document.getElementById('lateFeeValueInput').value = c.lateFeeValue || '';
   onLateFeeTypeChange();
@@ -1310,7 +1406,7 @@ function renderPaymentModalBody() {
   const rem = getRemainingAmount(c);
 
   document.getElementById('payModalTitle').innerText = c.customer.name;
-  document.getElementById('payModalSub').innerText = c.contractNo + ' • ครบกำหนด ' + formatThaiDate(parseDateStr(c.dueDate));
+  document.getElementById('payModalSub').innerText = c.contractNo + ' • กำหนดชำระ ' + formatDueText(c);
   document.getElementById('paySummaryTotal').innerText = '฿ ' + money(grand);
   document.getElementById('paySummaryPaid').innerText = '฿ ' + money(paid);
   document.getElementById('paySummaryRemain').innerText = '฿ ' + money(rem);
@@ -1557,7 +1653,7 @@ function renderFilteredContracts() {
     const rem = getRemainingAmount(c);
     const lateFee = getLateFeeAmount(c);
     const pct = grand > 0 ? Math.min(100, Math.round((paid / grand) * 100)) : 0;
-    const summary = (c.items || []).map(function(it) { return it.formula + ' (' + it.bags + ' กส.)'; }).join(', ');
+    const summary = (c.items || []).map(function(it) { return formatItemLabel(it) + ' (' + it.bags + ' กส.)'; }).join(', ');
     const tel = c.customer.phone ? esc(c.customer.phone) : '';
 
     html +=
@@ -1584,7 +1680,7 @@ function renderFilteredContracts() {
           '</div>' +
           '<div class="flex justify-between text-[11px] text-slate-500 border-t border-slate-100 pt-1 mt-1">' +
             '<span>ทำสัญญา: ' + formatThaiDate(new Date(c.createdAt)) + '</span>' +
-            '<span class="' + (!isPaid ? 'text-amber-700 font-bold' : '') + '">ครบกำหนด: ' + formatThaiDate(parseDateStr(c.dueDate)) + '</span>' +
+            '<span class="' + (!isPaid ? 'text-amber-700 font-bold' : '') + '">กำหนด: ' + esc(formatDueText(c)) + '</span>' +
           '</div>' +
           (paid > 0 && !isPaid ? (
             '<div class="pt-1">' +
@@ -1675,7 +1771,7 @@ function updateDashboard() {
       '<div onclick="openPaymentModal(\'' + c.id + '\')" class="cursor-pointer hover:bg-slate-100 transition flex items-center justify-between p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs">' +
         '<div>' +
           '<span class="font-bold text-slate-800 block">' + esc(c.customer.name) + driveIcon + '</span>' +
-          '<span class="text-[10px] text-slate-400">' + esc(c.contractNo) + ' | ครบ: ' + formatThaiDate(parseDateStr(c.dueDate)) + '</span>' +
+          '<span class="text-[10px] text-slate-400">' + esc(c.contractNo) + ' | กำหนด: ' + esc(formatDueText(c)) + '</span>' +
         '</div>' +
         '<div class="text-right">' +
           '<span class="font-bold ' + (isPaid ? 'text-slate-600' : 'text-amber-600') + '">฿' + money(isPaid ? getContractTotal(c) : rem) + '</span>' +
@@ -1783,7 +1879,7 @@ function openCustomerDetailModal(citizenId) {
     const rem = getRemainingAmount(c);
     totalAll += grand;
     if (!isPaid) totalPending += rem;
-    const summary = (c.items || []).map(function(it) { return it.formula + ' (' + it.bags + ' กส.)'; }).join(', ');
+    const summary = (c.items || []).map(function(it) { return formatItemLabel(it) + ' (' + it.bags + ' กส.)'; }).join(', ');
 
     listHtml +=
       '<div class="border border-slate-200 rounded-xl p-3 bg-slate-50 space-y-2">' +
@@ -1796,7 +1892,7 @@ function openCustomerDetailModal(citizenId) {
         '</div>' +
         '<div class="text-xs text-slate-600">' +
           '<p><b>ปุ๋ย:</b> ' + esc(summary) + '</p>' +
-          '<p class="text-[11px] text-slate-500 mt-0.5">ทำสัญญา: ' + formatThaiDate(new Date(c.createdAt)) + ' | กำหนดจ่าย: ' + formatThaiDate(parseDateStr(c.dueDate)) + '</p>' +
+          '<p class="text-[11px] text-slate-500 mt-0.5">ทำสัญญา: ' + formatThaiDate(new Date(c.createdAt)) + ' | กำหนดจ่าย: ' + esc(formatDueText(c)) + '</p>' +
           (paid > 0 && !isPaid ? '<p class="text-[11px] text-blue-700 font-semibold mt-0.5">ชำระแล้ว ฿' + money(paid) + ' • คงเหลือ ฿' + money(rem) + '</p>' : '') +
         '</div>' +
         '<div class="flex items-center justify-between pt-1 border-t border-slate-200 flex-wrap gap-1.5">' +
@@ -1830,11 +1926,11 @@ function updateCustomerCountBadge() {
   else badge.classList.add('hidden');
 }
 
-// ---------- Navigation & Settings (3 Tabs: ทำสัญญา / แดชบอร์ด / ลูกค้า) ----------
+// ---------- Navigation & Settings (4 Tabs: ทำสัญญา / แดชบอร์ด / ราคาปุ๋ย / ลูกค้า) ----------
 
 function switchTab(tab) {
-  const tabs = { form: 'tabForm', dashboard: 'tabDashboard', customers: 'tabCustomers' };
-  const navs = { form: 'navBtnForm', dashboard: 'navBtnDashboard', customers: 'navBtnCustomers' };
+  const tabs = { form: 'tabForm', dashboard: 'tabDashboard', prices: 'tabPrices', customers: 'tabCustomers' };
+  const navs = { form: 'navBtnForm', dashboard: 'navBtnDashboard', prices: 'navBtnPrices', customers: 'navBtnCustomers' };
   const inactive = 'py-2.5 text-slate-500 font-medium flex flex-col items-center justify-center gap-0.5 border-t-2 border-transparent hover:text-slate-700';
   const active = 'py-2.5 text-emerald-600 font-bold flex flex-col items-center justify-center gap-0.5 border-t-2 border-emerald-600 bg-emerald-50/40';
   Object.keys(tabs).forEach(function(k) {
@@ -1843,6 +1939,7 @@ function switchTab(tab) {
     nav.className = (k === tab ? active : inactive) + (k === 'customers' ? ' relative' : '');
   });
   if (tab === 'dashboard') updateDashboard();
+  if (tab === 'prices') renderPriceTable();
   if (tab === 'customers') renderCustomerList();
   window.scrollTo(0, 0);
 }
@@ -1852,7 +1949,6 @@ function openSettings() {
   document.getElementById('settingSellerName').value = shopSettings.sellerName || '';
   document.getElementById('settingShopAddress').value = shopSettings.address || '';
   document.getElementById('settingShopPhone').value = shopSettings.phone || '';
-  document.getElementById('settingDefaultInterest').value = shopSettings.defaultInterestRate || '';
   document.getElementById('settingDefaultLateType').value = shopSettings.defaultLateFeeType || 'none';
   document.getElementById('settingDefaultLateVal').value = shopSettings.defaultLateFeeValue || '';
   document.getElementById('settingDriveUrl').value = shopSettings.driveScriptUrl || '';
@@ -1925,7 +2021,7 @@ function saveShopSettings() {
   shopSettings.sellerName = document.getElementById('settingSellerName').value.trim() || '';
   shopSettings.address = document.getElementById('settingShopAddress').value.trim() || '';
   shopSettings.phone = document.getElementById('settingShopPhone').value.trim() || '';
-  shopSettings.defaultInterestRate = Math.max(0, parseFloat(document.getElementById('settingDefaultInterest').value) || 0);
+  shopSettings.defaultInterestRate = 0;
   shopSettings.defaultLateFeeType = document.getElementById('settingDefaultLateType').value || 'none';
   shopSettings.defaultLateFeeValue = Math.max(0, parseFloat(document.getElementById('settingDefaultLateVal').value) || 0);
   persistSettings(true);
@@ -1990,7 +2086,7 @@ function exportCsv() {
       asText(c.customer.citizenId),
       asText(c.customer.phone),
       c.customer.address,
-      (c.items || []).map(function(i) { return i.formula + ' x' + i.bags + '@' + i.price; }).join(' | '),
+      (c.items || []).map(function(i) { return formatItemLabel(i) + ' x' + i.bags + '@' + i.price; }).join(' | '),
       c.totalBags,
       getSubtotalAmount(c),
       c.discount || 0,
@@ -1999,7 +2095,7 @@ function exportCsv() {
       getPaidAmount(c),
       getLateFeeAmount(c),
       getRemainingAmount(c),
-      formatThaiDate(parseDateStr(c.dueDate)),
+      formatDueText(c),
       stTxt,
       daysOverdue(c) || '',
       (c.driveSync && c.driveSync.folderUrl) || '',

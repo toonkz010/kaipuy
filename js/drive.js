@@ -72,10 +72,11 @@ function buildContractPrintHtml(contract) {
 
   let itemsRows = '';
   (contract.items || []).forEach(function(it, idx) {
+    const itemLabel = esc(it.formula) + (it.brand ? ' <span style="font-weight:400;color:#374151;">(' + esc(it.brand) + ')</span>' : '');
     itemsRows +=
       '<tr class="border-b border-black">' +
         '<td class="text-center py-1.5 border-r border-black align-middle">' + (idx + 1) + '</td>' +
-        '<td class="py-1.5 px-2.5 border-r border-black font-semibold align-middle">' + esc(it.formula) + '</td>' +
+        '<td class="py-1.5 px-2.5 border-r border-black font-semibold align-middle">' + itemLabel + '</td>' +
         '<td class="text-center py-1.5 border-r border-black align-middle whitespace-nowrap">' + esc(it.bags) + '</td>' +
         '<td class="text-right py-1.5 px-2.5 border-r border-black align-middle whitespace-nowrap">' + money(it.price) + '</td>' +
         '<td class="text-right py-1.5 px-2.5 font-bold align-middle whitespace-nowrap">' + money(it.subtotal) + '</td>' +
@@ -176,7 +177,7 @@ function buildContractPrintHtml(contract) {
         '<thead>' +
           '<tr class="bg-gray-100 border-b border-black">' +
             '<th class="py-1.5 border-r border-black text-center" style="width:7%;">ลำดับ</th>' +
-            '<th class="py-1.5 px-2.5 border-r border-black text-left" style="width:43%;">รายการสูตรปุ๋ย</th>' +
+            '<th class="py-1.5 px-2.5 border-r border-black text-left" style="width:43%;">รายการสูตรปุ๋ย / ยี่ห้อ</th>' +
             '<th class="py-1.5 border-r border-black text-center" style="width:13%;">จำนวน (กส.)</th>' +
             '<th class="py-1.5 px-2.5 border-r border-black text-right" style="width:17%;">ราคา/กส. (บาท)</th>' +
             '<th class="py-1.5 px-2.5 text-right" style="width:20%;">จำนวนเงิน (บาท)</th>' +
@@ -202,7 +203,7 @@ function buildContractPrintHtml(contract) {
       '<!-- ข้อตกลงและเงื่อนไขสัญญาอย่างรอบคอบ -->' +
       '<div class="border border-black px-3 py-2 rounded mb-3.5 text-[11.5px] leading-relaxed space-y-1 bg-gray-50/40">' +
         '<p class="font-bold underline">ข้อตกลงและเงื่อนไขการรับสภาพหนี้:</p>' +
-        '<p>1. ผู้ซื้อรับสภาพว่าเป็นหนี้ค่าปุ๋ยตามจำนวนเงินข้างต้นจริง และสัญญาว่าจะชำระคืนให้แก่ผู้ขายจนครบถ้วน <b>ภายในวันที่ ' + formatThaiDate(dueDate) + '</b></p>' +
+        '<p>1. ผู้ซื้อรับสภาพว่าเป็นหนี้ค่าปุ๋ยตามจำนวนเงินข้างต้นจริง และสัญญาว่าจะชำระคืนให้แก่ผู้ขายจนครบถ้วน <b>' + (contract.dueSeason ? 'ช่วง' + esc(contract.dueSeason) : 'ภายในวันที่ ' + formatThaiDate(dueDate)) + '</b></p>' +
         '<p>2. ผู้ซื้อได้รับมอบปุ๋ยตามรายการข้างต้นครบถ้วนถูกต้องแล้ว หากผิดนัดไม่ชำระตามกำหนด ผู้ซื้อยินยอมให้ผู้ขายติดตามทวงถามและดำเนินคดีตามกฎหมายได้ทันที โดยผู้ซื้อยินยอมรับผิดชอบค่าใช้จ่ายและค่าธรรมเนียมศาลที่เกิดขึ้น</p>' +
         '<p>3. ผู้ซื้อยินยอมให้ผู้ขายเก็บรวบรวมและใช้ข้อมูลส่วนบุคคล ภาพถ่ายบัตรประชาชน และภาพถ่ายขณะรับมอบสินค้า เพื่อเป็นหลักฐานประกอบสัญญาและการติดตามชำระหนี้เท่านั้น (ตาม พ.ร.บ. คุ้มครองข้อมูลส่วนบุคคล)</p>' +
         extraClauses +

@@ -9,8 +9,8 @@ const SETTINGS_KEY = 'agri_shop_settings';
 const FB_KEY = 'agri_firebase_config';
 const GEMINI_KEY_STORAGE = 'agri_gemini_api_key_local';
 const GEMINI_MODEL_STORAGE = 'agri_gemini_model_local';
-const DEFAULT_GEMINI_MODEL = 'gemini-3.5-flash';
-const FALLBACK_GEMINI_MODEL = 'gemini-2.5-flash';
+const DEFAULT_GEMINI_MODEL = 'gemini-3.5-flash-lite';
+const FALLBACK_GEMINI_MODEL = 'gemini-3.5-flash-lite';
 const SHOP_SETTINGS_DOC_ID = '_SHOP_SETTINGS_';
 
 const DEFAULT_FB_CONFIG = {
@@ -25,13 +25,24 @@ const DEFAULT_FB_CONFIG = {
 
 const DEFAULT_DRIVE_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbwio0FcniWd3NKtKxjqCtdVoh0RttEUpYff4enOLvQ0C_poa_UZfZT2-0kbLwbT0-PcjA/exec';
 
+const COMMON_BRANDS = [
+  'ตรากระต่าย',
+  'หัววัว-คันไถ',
+  'ยาร่า (Yara)',
+  'เรือใบไวกิ้ง',
+  'ตราม้าบิน',
+  'ตราช้าง',
+  'ซอยล์เมต',
+  'ปุ๋ยอินทรีย์'
+];
+
 const DEFAULT_PRICE_LIST = [
-  { id: 'f_151515', formula: '15-15-15 (เสมอ)', cashPrice: 880, creditPrice: 950 },
-  { id: 'f_4600',   formula: '46-0-0 (ยูเรีย)', cashPrice: 760, creditPrice: 820 },
-  { id: 'f_16200',  formula: '16-20-0 (นาดำ/นาหว่าน)', cashPrice: 820, creditPrice: 880 },
-  { id: 'f_0060',   formula: '0-0-60 (เร่งหัว/หวาน)', cashPrice: 840, creditPrice: 900 },
-  { id: 'f_2100',   formula: '21-0-0 (แอมโมเนียม)', cashPrice: 500, creditPrice: 550 },
-  { id: 'f_18460',  formula: '18-46-0 (ไดแอมโมเนียม)', cashPrice: 1080, creditPrice: 1150 }
+  { id: 'f_151515', formula: '15-15-15', brand: 'ตรากระต่าย', cashPrice: 880, creditPrice: 950 },
+  { id: 'f_4600',   formula: '46-0-0',   brand: 'ตรากระต่าย', cashPrice: 760, creditPrice: 820 },
+  { id: 'f_16200',  formula: '16-20-0',  brand: 'หัววัว-คันไถ', cashPrice: 820, creditPrice: 880 },
+  { id: 'f_0060',   formula: '0-0-60',   brand: 'เรือใบไวกิ้ง', cashPrice: 840, creditPrice: 900 },
+  { id: 'f_2100',   formula: '21-0-0',   brand: 'ตราม้าบิน', cashPrice: 500, creditPrice: 550 },
+  { id: 'f_18460',  formula: '18-46-0',  brand: 'ยาร่า (Yara)', cashPrice: 1080, creditPrice: 1150 }
 ];
 
 let db = null;
