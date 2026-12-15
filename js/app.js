@@ -12,6 +12,8 @@ let editingContractId = null;
 let currentFilterStatus = 'ALL';
 let activePaymentContractId = null;
 let deferredPwaPrompt = null;
+let currentSaleType = 'credit'; // 'credit' = เงินเซ็นต์, 'cash' = เงินสด
+let editingPriceItemId = null;
 
 // ---------- Initialization ----------
 
@@ -42,6 +44,7 @@ window.addEventListener('DOMContentLoaded', async function() {
   }
 
   refreshAllViews();
+  updateOcrModeBadge();
 });
 
 function setDefaultDueDate() {
@@ -144,6 +147,7 @@ function saveFormDraft() {
       interestMonths: document.getElementById('interestMonthsInput').value || '',
       lateFeeType: document.getElementById('lateFeeTypeInput').value || 'none',
       lateFeeValue: document.getElementById('lateFeeValueInput').value || '',
+      saleType: currentSaleType,
       items: items
     };
     const hasAny = draft.citizenId || draft.customerName || draft.customerPhone || draft.customerAddress ||
@@ -171,6 +175,7 @@ function restoreFormDraft() {
     if (d.lateFeeType) document.getElementById('lateFeeTypeInput').value = d.lateFeeType;
     if (d.lateFeeValue !== '') document.getElementById('lateFeeValueInput').value = d.lateFeeValue;
     onLateFeeTypeChange();
+    setSaleType(d.saleType || 'credit', false);
     document.getElementById('fertilizerItemsList').innerHTML = '';
     if (Array.isArray(d.items) && d.items.length > 0) {
       d.items.forEach(function(it) { addFertilizerRow(it); });
@@ -191,7 +196,11 @@ function clearFormDraft() {
 // ---------- Photos & On-Device AI / OCR (100% Local — Zero Data Leak) ----------
 
 function triggerPhoto(type) {
-  document.getElementById(type === 'card' ? 'cardPhotoInput' : 'pickupPhotoInput').click();
+  if (type === 'card' && typeof openCardCameraModal === 'function') {
+    openCardCameraModal();
+  } else {
+    document.getElementById(type === 'card' ? 'cardPhotoInput' : 'pickupPhotoInput').click();
+  }
 }
 
 function resizeToDataUrl(img, maxDim, quality) {
@@ -220,6 +229,31 @@ function setPickupPreview(src) {
   document.getElementById('pickupBadge').classList.remove('hidden');
 }
 
+function applyCroppedCardDataUrl(dataUrl) {
+  const img = new Image();
+  img.onload = function() {
+    cardPhotoBase64 = dataUrl;
+    setCardPreview(dataUrl);
+    cardOcrTextCanvas = preprocessForThaiText(img);
+    cardOcrCanvas = preprocessForOcr(img);
+    document.getElementById('ocrPanel').classList.remove('hidden');
+    document.getElementById('ocrResultMsg').innerHTML = '';
+    showToast('ตัดกรอบบัตรเต็มใบแล้ว กำลังสแกนข้อมูลด้วย AI...', 'info');
+    runCardOcr();
+  };
+  img.src = dataUrl;
+}
+
+function recropExistingCard() {
+  if (!cardPhotoBase64) {
+    showToast('กรุณาถ่ายรูปหรือเลือกรูปบัตรก่อน', 'warning');
+    return;
+  }
+  const img = new Image();
+  img.onload = function() { openCardCropModal(img); };
+  img.src = cardPhotoBase64;
+}
+
 function handleImage(event, type) {
   const file = event.target.files[0];
   if (!file) return;
@@ -227,18 +261,10 @@ function handleImage(event, type) {
   reader.onload = function(e) {
     const img = new Image();
     img.onload = function() {
-      const stored = resizeToDataUrl(img, 1100, 0.82);
       if (type === 'card') {
-        cardPhotoBase64 = stored;
-        setCardPreview(stored);
-        cardOcrTextCanvas = preprocessForThaiText(img);
-        cardOcrCanvas = preprocessForOcr(img);
-        document.getElementById('ocrPanel').classList.remove('hidden');
-        document.getElementById('ocrResultMsg').innerHTML = '';
-        showToast('บันทึกรูปบัตรแล้ว กำลังสแกนด้วย AI ในเครื่อง...', 'info');
-        // สแกนบัตรอัตโนมัติในเครื่องทันที (ไม่ส่งรูปไปเซิร์ฟเวอร์ภายนอก)
-        runCardOcr();
+        openCardCropModal(img);
       } else {
+        const stored = resizeToDataUrl(img, 1100, 0.82);
         pickupPhotoBase64 = stored;
         setPickupPreview(stored);
         showToast('บันทึกรูปตอนรับปุ๋ยแล้ว');
@@ -278,33 +304,116 @@ function setOcrField(id, val) {
   el.classList.add('ocr-filled');
 }
 
+function updateOcrModeBadge() {
+  const el = document.getElementById('ocrPrivacyBadgeText');
+  if (!el) return;
+  if (getGeminiApiKey()) {
+    el.innerHTML = '<b>โหมด Google Gemini AI:</b> ส่งรูปตรง HTTPS ไปยัง Google API โดยไม่ผ่านตัวกลาง (คีย์เก็บเฉพาะในเครื่องนี้เท่านั้น)';
+  } else {
+    el.innerHTML = '<b>ปลอดภัย 100%:</b> AI สแกนบัตรทำงานในเครื่องนี้เท่านั้น ไม่ส่งรูปบัตรออกไปยังเซิร์ฟเวอร์ภายนอก';
+  }
+}
+
+async function scanCardWithGemini(base64DataUrl, apiKey) {
+  const cleanBase64 = String(base64DataUrl || '').replace(/^data:[^;]+;base64,/, '');
+  if (!cleanBase64) throw new Error('ไม่มีข้อมูลรูปภาพ');
+
+  const url = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=' + encodeURIComponent(apiKey);
+  const prompt =
+    'อ่านข้อมูลจากบัตรประจำตัวประชาชนไทยในภาพนี้ และตอบกลับเป็น JSON เท่านั้นตามโครงสร้างนี้:\n' +
+    '{"citizenId":"เลขบัตรประชาชน 13 หลักเฉพาะตัวเลขไม่มีขีด","name":"คำนำหน้า ชื่อ นามสกุล ภาษาไทย","address":"ที่อยู่ภาษาไทยครบถ้วนตามบัตร"}\n' +
+    'หากช่องใดอ่านไม่ได้ให้ใส่ค่าว่าง "" ห้ามแต่งเติมข้อมูลเอง';
+
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      contents: [{
+        parts: [
+          { text: prompt },
+          { inline_data: { mime_type: 'image/jpeg', data: cleanBase64 } }
+        ]
+      }],
+      generationConfig: {
+        temperature: 0,
+        responseMimeType: 'application/json'
+      }
+    })
+  });
+
+  const data = await res.json();
+  if (!res.ok) {
+    const errMsg = (data && data.error && data.error.message) ? data.error.message : ('HTTP ' + res.status);
+    throw new Error(errMsg);
+  }
+  const text = data && data.candidates && data.candidates[0] && data.candidates[0].content &&
+    data.candidates[0].content.parts && data.candidates[0].content.parts[0] && data.candidates[0].content.parts[0].text;
+  if (!text) throw new Error('ไม่ได้รับผลลัพธ์จาก Google AI');
+
+  const jsonMatch = text.match(/\{[\s\S]*\}/);
+  const parsed = JSON.parse(jsonMatch ? jsonMatch[0] : text);
+  const cidDigits = String(parsed.citizenId || '').replace(/\D/g, '').slice(0, 13);
+  return {
+    citizenId: cidDigits || null,
+    citizenIdValid: isValidCid(cidDigits),
+    name: String(parsed.name || '').replace(/\s+/g, ' ').trim(),
+    address: String(parsed.address || '').replace(/\s+/g, ' ').trim()
+  };
+}
+
 async function runCardOcr() {
-  if (!cardOcrCanvas && !cardOcrTextCanvas) { showToast('กรุณาถ่ายรูปบัตรก่อน', 'warning'); return; }
-  if (typeof Tesseract === 'undefined') { showToast('โหลดโมเดล AI ไม่สำเร็จ (ต้องต่อเน็ตครั้งแรก)', 'error'); return; }
+  if (!cardPhotoBase64 && !cardOcrCanvas && !cardOcrTextCanvas) { showToast('กรุณาถ่ายรูปบัตรก่อน', 'warning'); return; }
   const btn = document.getElementById('ocrBtn');
   const wrap = document.getElementById('ocrProgressWrap');
   const msg = document.getElementById('ocrResultMsg');
   btn.disabled = true;
   wrap.classList.remove('hidden');
   msg.innerHTML = '';
-  document.getElementById('ocrBar').style.width = '0%';
-  try {
-    const worker = await getOcrWorker();
-    // Pass 1: Grayscale คอนทราสต์สูง (เก็บสระและวรรณยุกต์ภาษาไทยได้แม่นยำกว่า)
-    const res1 = await worker.recognize(cardOcrTextCanvas || cardOcrCanvas);
-    const p1 = parseIdCardText(res1.data.text || '');
+  document.getElementById('ocrBar').style.width = '10%';
 
-    // Pass 2: ถ้ายังไม่ได้เลขบัตรที่ถูกต้อง หรือยังขาดชื่อ/ที่อยู่ ให้สแกนซ้ำด้วยภาพขาวดำ Otsu
-    let p2 = { citizenId: null, citizenIdValid: false, name: '', address: '' };
-    if (!p1.citizenIdValid || !p1.name || !p1.address) {
-      const res2 = await worker.recognize(cardOcrCanvas || cardOcrTextCanvas);
-      p2 = parseIdCardText(res2.data.text || '');
+  let bestCid = null, bestCidValid = false, bestName = '', bestAddr = '', engineLabel = 'AI ในเครื่อง';
+
+  try {
+    const geminiKey = getGeminiApiKey();
+    let usedGemini = false;
+    if (geminiKey && cardPhotoBase64 && navigator.onLine) {
+      try {
+        document.getElementById('ocrStatus').innerText = 'กำลังสแกนบัตรด้วย Google Gemini AI...';
+        document.getElementById('ocrBar').style.width = '55%';
+        const gRes = await scanCardWithGemini(cardPhotoBase64, geminiKey);
+        bestCid = gRes.citizenId;
+        bestCidValid = gRes.citizenIdValid;
+        bestName = gRes.name;
+        bestAddr = gRes.address;
+        engineLabel = 'Google Gemini AI';
+        usedGemini = true;
+        document.getElementById('ocrBar').style.width = '100%';
+      } catch (ge) {
+        console.warn('Gemini scan failed, falling back to local OCR:', ge);
+        msg.innerHTML = '<span class="text-amber-600">Google AI ไม่พร้อมใช้งาน (' + esc(ge.message || ge) + ') กำลังสลับมาใช้ AI ในเครื่อง...</span>';
+      }
     }
 
-    const bestCid = p1.citizenIdValid ? p1.citizenId : (p2.citizenIdValid ? p2.citizenId : (p1.citizenId || p2.citizenId));
-    const bestCidValid = !!(p1.citizenIdValid || p2.citizenIdValid);
-    const bestName = p1.name || p2.name;
-    const bestAddr = (p1.address && p1.address.length >= (p2.address || '').length) ? p1.address : (p2.address || '');
+    if (!usedGemini) {
+      if (typeof Tesseract === 'undefined') {
+        throw new Error('โหลดโมเดล AI ในเครื่องไม่สำเร็จ (ต้องต่อเน็ตครั้งแรก)');
+      }
+      const worker = await getOcrWorker();
+      const res1 = await worker.recognize(cardOcrTextCanvas || cardOcrCanvas);
+      const p1 = parseIdCardText(res1.data.text || '');
+
+      let p2 = { citizenId: null, citizenIdValid: false, name: '', address: '' };
+      if (!p1.citizenIdValid || !p1.name || !p1.address) {
+        const res2 = await worker.recognize(cardOcrCanvas || cardOcrTextCanvas);
+        p2 = parseIdCardText(res2.data.text || '');
+      }
+
+      bestCid = p1.citizenIdValid ? p1.citizenId : (p2.citizenIdValid ? p2.citizenId : (p1.citizenId || p2.citizenId));
+      bestCidValid = !!(p1.citizenIdValid || p2.citizenIdValid);
+      bestName = p1.name || p2.name;
+      bestAddr = (p1.address && p1.address.length >= (p2.address || '').length) ? p1.address : (p2.address || '');
+      engineLabel = 'AI ในเครื่อง';
+    }
 
     const found = [];
     if (bestCid) {
@@ -321,11 +430,11 @@ async function runCardOcr() {
     if (found.length === 0) {
       msg.innerHTML = '<span class="text-red-600">อ่านข้อมูลไม่ชัดเจน แนะนำถ่ายบัตรให้ตรงและสว่าง หรือกรอกด้วยตนเอง</span>';
     } else {
-      msg.innerHTML = '<span class="text-emerald-700 font-bold">AI อ่านได้: ' + esc(found.join(' • ')) + '</span> <span class="text-amber-600">— ตรวจทานช่องสีเหลืองก่อนบันทึก</span>';
+      msg.innerHTML = '<span class="text-emerald-700 font-bold">' + esc(engineLabel) + ' อ่านได้: ' + esc(found.join(' • ')) + '</span> <span class="text-amber-600">— ตรวจทานช่องสีเหลืองก่อนบันทึก</span>';
     }
   } catch (e) {
     console.error(e);
-    msg.innerHTML = '<span class="text-red-600">AI อ่านบัตรผิดพลาด: ' + esc(e.message || e) + '</span>';
+    msg.innerHTML = '<span class="text-red-600">สแกนบัตรผิดพลาด: ' + esc(e.message || e) + '</span>';
   } finally {
     btn.disabled = false;
     wrap.classList.add('hidden');
@@ -370,14 +479,39 @@ async function onCitizenIdInput(el) {
   showToast('พบข้อมูลลูกค้าเดิม');
 }
 
-// ---------- Fertilizer Rows & Financials ----------
+// ---------- Fertilizer Price Catalog (เงินสด / เงินเซ็นต์) & Rows ----------
+
+function getPriceList() {
+  return Array.isArray(shopSettings.priceList) ? shopSettings.priceList : [];
+}
+
+function setSaleType(type, updateExistingRows) {
+  currentSaleType = type === 'cash' ? 'cash' : 'credit';
+  const creditBtn = document.getElementById('saleTypeCreditBtn');
+  const cashBtn = document.getElementById('saleTypeCashBtn');
+  if (creditBtn && cashBtn) {
+    if (currentSaleType === 'credit') {
+      creditBtn.className = 'flex-1 py-1.5 text-xs font-bold rounded-lg bg-emerald-600 text-white shadow-sm transition';
+      cashBtn.className = 'flex-1 py-1.5 text-xs font-semibold rounded-lg text-slate-600 hover:bg-white transition';
+    } else {
+      cashBtn.className = 'flex-1 py-1.5 text-xs font-bold rounded-lg bg-blue-600 text-white shadow-sm transition';
+      creditBtn.className = 'flex-1 py-1.5 text-xs font-semibold rounded-lg text-slate-600 hover:bg-white transition';
+    }
+  }
+  if (updateExistingRows !== false) {
+    document.querySelectorAll('.fertilizer-item-row').forEach(function(row) {
+      onFormulaInput(row.id, true);
+    });
+  }
+  scheduleSaveFormDraft();
+}
 
 function addFertilizerRow(prefill) {
   const container = document.getElementById('fertilizerItemsList');
   const rowId = 'row_' + Date.now() + '_' + Math.random().toString(36).substr(2, 4);
   let optionsHtml = '';
-  COMMON_FORMULAS.forEach(function(f) {
-    optionsHtml += '<option value="' + esc(f) + '">' + esc(f) + '</option>';
+  getPriceList().forEach(function(p) {
+    optionsHtml += '<option value="' + esc(p.formula) + '">' + esc(p.formula) + ' (สด ฿' + money(p.cashPrice) + ' | เซ็นต์ ฿' + money(p.creditPrice) + ')</option>';
   });
 
   const formulaVal = prefill && prefill.formula ? esc(prefill.formula) : '';
@@ -386,15 +520,19 @@ function addFertilizerRow(prefill) {
 
   const rowHtml =
     '<div id="' + rowId + '" class="fertilizer-item-row bg-slate-50 border border-slate-200 rounded-xl p-3 relative space-y-2">' +
-      '<div class="flex items-center justify-between">' +
-        '<span class="text-xs font-bold text-slate-700">สูตรปุ๋ย</span>' +
-        '<button type="button" onclick="removeFertilizerRow(\'' + rowId + '\')" class="text-red-500 hover:text-red-700 text-xs">' +
+      '<div class="flex items-center justify-between gap-2">' +
+        '<div class="flex items-center gap-1.5 flex-wrap">' +
+          '<span class="text-xs font-bold text-slate-700">สูตรปุ๋ย</span>' +
+          '<span class="price-hint hidden text-[10px] px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200"></span>' +
+        '</div>' +
+        '<button type="button" onclick="removeFertilizerRow(\'' + rowId + '\')" class="text-red-500 hover:text-red-700 text-xs shrink-0">' +
           '<i class="fa-solid fa-trash-can"></i> ลบ' +
         '</button>' +
       '</div>' +
       '<div class="grid grid-cols-1 sm:grid-cols-2 gap-2">' +
         '<div>' +
           '<input type="text" list="formulaList_' + rowId + '" value="' + formulaVal + '" placeholder="เลือกหรือพิมพ์สูตร..."' +
+            ' oninput="onFormulaInput(\'' + rowId + '\', false)" onchange="onFormulaInput(\'' + rowId + '\', false)"' +
             ' class="formula-input w-full px-2.5 py-1.5 text-xs border rounded-lg bg-white border-slate-300 focus:outline-none focus:ring-1 focus:ring-emerald-500">' +
           '<datalist id="formulaList_' + rowId + '">' + optionsHtml + '</datalist>' +
         '</div>' +
@@ -414,7 +552,144 @@ function addFertilizerRow(prefill) {
       '</div>' +
     '</div>';
   container.insertAdjacentHTML('beforeend', rowHtml);
+  if (prefill && prefill.formula) onFormulaInput(rowId, false, true);
   calculateTotals();
+}
+
+function onFormulaInput(rowId, forceUpdatePrice, keepExistingPrice) {
+  const row = document.getElementById(rowId);
+  if (!row) return;
+  const val = (row.querySelector('.formula-input').value || '').trim().toLowerCase();
+  const hint = row.querySelector('.price-hint');
+  const priceEl = row.querySelector('.price-input');
+  const match = getPriceList().find(function(p) {
+    return (p.formula || '').trim().toLowerCase() === val;
+  });
+  if (match) {
+    const targetPrice = currentSaleType === 'cash' ? (parseFloat(match.cashPrice) || 0) : (parseFloat(match.creditPrice) || 0);
+    if (!keepExistingPrice && (forceUpdatePrice || !priceEl.value || parseFloat(priceEl.value) === 0) && targetPrice > 0) {
+      priceEl.value = targetPrice;
+    }
+    if (hint) {
+      hint.innerText = 'สด ฿' + money(match.cashPrice) + ' | เซ็นต์ ฿' + money(match.creditPrice);
+      hint.classList.remove('hidden');
+    }
+    calculateTotals();
+  } else if (hint) {
+    hint.classList.add('hidden');
+  }
+}
+
+function openPriceCatalogModal() {
+  editingPriceItemId = null;
+  document.getElementById('priceFormulaInput').value = '';
+  document.getElementById('priceCashInput').value = '';
+  document.getElementById('priceCreditInput').value = '';
+  document.getElementById('priceCatalogSubmitBtn').innerText = 'เพิ่มสูตรและราคาปุ๋ย';
+  renderPriceCatalogList();
+  document.getElementById('priceCatalogModal').classList.remove('hidden');
+}
+
+function closePriceCatalogModal() {
+  document.getElementById('priceCatalogModal').classList.add('hidden');
+  // อัปเดต datalist ในแถวฟอร์มที่เปิดอยู่
+  refreshFormDatalists();
+}
+
+function refreshFormDatalists() {
+  let optionsHtml = '';
+  getPriceList().forEach(function(p) {
+    optionsHtml += '<option value="' + esc(p.formula) + '">' + esc(p.formula) + ' (สด ฿' + money(p.cashPrice) + ' | เซ็นต์ ฿' + money(p.creditPrice) + ')</option>';
+  });
+  document.querySelectorAll('.fertilizer-item-row datalist').forEach(function(dl) {
+    dl.innerHTML = optionsHtml;
+  });
+}
+
+function renderPriceCatalogList() {
+  const container = document.getElementById('priceCatalogList');
+  if (!container) return;
+  const list = getPriceList();
+  if (list.length === 0) {
+    container.innerHTML = '<p class="text-xs text-slate-400 text-center py-4">ยังไม่มีรายการราคาปุ๋ย</p>';
+    return;
+  }
+  let html = '';
+  list.forEach(function(p) {
+    html +=
+      '<div class="bg-slate-50 border border-slate-200 rounded-xl p-3 flex items-center justify-between gap-2">' +
+        '<div class="min-w-0">' +
+          '<div class="font-bold text-slate-800 text-xs truncate">' + esc(p.formula) + '</div>' +
+          '<div class="flex flex-wrap gap-2 mt-1 text-[11px]">' +
+            '<span class="bg-blue-50 text-blue-700 border border-blue-200 px-2 py-0.5 rounded-md font-semibold">เงินสด: ฿' + money(p.cashPrice) + '</span>' +
+            '<span class="bg-emerald-50 text-emerald-700 border border-emerald-200 px-2 py-0.5 rounded-md font-semibold">เงินเซ็นต์: ฿' + money(p.creditPrice) + '</span>' +
+          '</div>' +
+        '</div>' +
+        '<div class="flex items-center gap-1 shrink-0">' +
+          '<button type="button" onclick="editPriceCatalogItem(\'' + esc(p.id) + '\')" class="w-7 h-7 rounded-lg bg-amber-50 text-amber-700 border border-amber-200 text-xs"><i class="fa-solid fa-pen"></i></button>' +
+          '<button type="button" onclick="deletePriceCatalogItem(\'' + esc(p.id) + '\')" class="w-7 h-7 rounded-lg bg-red-50 text-red-600 border border-red-200 text-xs"><i class="fa-solid fa-trash-can"></i></button>' +
+        '</div>' +
+      '</div>';
+  });
+  container.innerHTML = html;
+}
+
+function savePriceCatalogItem() {
+  const formula = document.getElementById('priceFormulaInput').value.trim();
+  const cashPrice = Math.max(0, parseFloat(document.getElementById('priceCashInput').value) || 0);
+  const creditPrice = Math.max(0, parseFloat(document.getElementById('priceCreditInput').value) || 0);
+  if (!formula) { showToast('กรุณากรอกชื่อสูตรปุ๋ย', 'error'); return; }
+  if (cashPrice <= 0 && creditPrice <= 0) { showToast('กรุณากรอกราคาเงินสดหรือราคาเงินเซ็นต์', 'error'); return; }
+
+  const list = getPriceList().slice();
+  if (editingPriceItemId) {
+    const item = list.find(function(x) { return x.id === editingPriceItemId; });
+    if (item) {
+      item.formula = formula;
+      item.cashPrice = cashPrice;
+      item.creditPrice = creditPrice;
+    }
+    editingPriceItemId = null;
+    document.getElementById('priceCatalogSubmitBtn').innerText = 'เพิ่มสูตรและราคาปุ๋ย';
+  } else {
+    list.push({
+      id: 'f_' + Date.now() + '_' + Math.random().toString(36).substr(2, 4),
+      formula: formula,
+      cashPrice: cashPrice,
+      creditPrice: creditPrice
+    });
+  }
+  shopSettings.priceList = list;
+  persistSettings(true);
+  if (isDriveConfigured()) autoBackupToDrive();
+  document.getElementById('priceFormulaInput').value = '';
+  document.getElementById('priceCashInput').value = '';
+  document.getElementById('priceCreditInput').value = '';
+  renderPriceCatalogList();
+  refreshFormDatalists();
+  showToast('บันทึกราคาปุ๋ยและซิงค์แล้ว');
+}
+
+function editPriceCatalogItem(id) {
+  const item = getPriceList().find(function(x) { return x.id === id; });
+  if (!item) return;
+  editingPriceItemId = id;
+  document.getElementById('priceFormulaInput').value = item.formula || '';
+  document.getElementById('priceCashInput').value = item.cashPrice || '';
+  document.getElementById('priceCreditInput').value = item.creditPrice || '';
+  document.getElementById('priceCatalogSubmitBtn').innerText = 'บันทึกการแก้ไขราคา';
+  document.getElementById('priceFormulaInput').focus();
+}
+
+function deletePriceCatalogItem(id) {
+  const item = getPriceList().find(function(x) { return x.id === id; });
+  if (!item || !confirm('ลบราคาสูตร "' + item.formula + '"?')) return;
+  shopSettings.priceList = getPriceList().filter(function(x) { return x.id !== id; });
+  persistSettings(true);
+  if (isDriveConfigured()) autoBackupToDrive();
+  renderPriceCatalogList();
+  refreshFormDatalists();
+  showToast('ลบรายการราคาปุ๋ยแล้ว');
 }
 
 function removeFertilizerRow(rowId) {
@@ -588,6 +863,7 @@ async function saveContract(mode) {
   };
   const shopSnapshot = {
     name: shopSettings.name || '',
+    sellerName: shopSettings.sellerName || '',
     address: shopSettings.address || '',
     phone: shopSettings.phone || ''
   };
@@ -598,6 +874,7 @@ async function saveContract(mode) {
     if (!targetContract) { editingContractId = null; return; }
 
     targetContract.updatedAt = nowIso;
+    targetContract.saleType = currentSaleType;
     targetContract.customer = { citizenId: citizenId, name: customerName, phone: customerPhone, address: customerAddress };
     targetContract.items = items;
     targetContract.totalBags = totals.totalBags;
@@ -630,6 +907,7 @@ async function saveContract(mode) {
       createdAt: nowIso,
       updatedAt: nowIso,
       status: 'PENDING',
+      saleType: currentSaleType,
       paidAt: null,
       payments: [],
       customer: { citizenId: citizenId, name: customerName, phone: customerPhone, address: customerAddress },
@@ -703,6 +981,7 @@ async function editContractById(id) {
   document.getElementById('lateFeeTypeInput').value = c.lateFeeType || 'none';
   document.getElementById('lateFeeValueInput').value = c.lateFeeValue || '';
   onLateFeeTypeChange();
+  setSaleType(c.saleType || 'credit', false);
 
   cardPhotoBase64 = c.cardPhoto || null;
   pickupPhotoBase64 = c.pickupPhoto || null;
@@ -767,6 +1046,7 @@ function resetForm() {
 
   resetFormSignatures();
   applyDefaultFinancialsToForm();
+  setSaleType('credit', false);
   document.getElementById('fertilizerItemsList').innerHTML = '';
   addFertilizerRow();
   setDefaultDueDate();
@@ -1497,6 +1777,7 @@ function switchTab(tab) {
 
 function openSettings() {
   document.getElementById('settingShopName').value = shopSettings.name || '';
+  document.getElementById('settingSellerName').value = shopSettings.sellerName || '';
   document.getElementById('settingShopAddress').value = shopSettings.address || '';
   document.getElementById('settingShopPhone').value = shopSettings.phone || '';
   document.getElementById('settingDefaultInterest').value = shopSettings.defaultInterestRate || '';
@@ -1505,8 +1786,51 @@ function openSettings() {
   document.getElementById('settingDriveUrl').value = shopSettings.driveScriptUrl || '';
   document.getElementById('settingDriveFolder').value = shopSettings.driveFolderName || 'ระบบสินเชื่อปุ๋ยเกษตร';
   document.getElementById('settingAutoDrive').checked = !!shopSettings.autoDriveSync;
+  const gInput = document.getElementById('settingGeminiKey');
+  if (gInput) gInput.value = getGeminiApiKey();
+  updateGeminiStatusUI();
   updateSettingsCloudUI();
   document.getElementById('settingsModal').classList.remove('hidden');
+}
+
+function updateGeminiStatusUI() {
+  const el = document.getElementById('geminiKeyStatus');
+  if (!el) return;
+  if (getGeminiApiKey()) {
+    el.innerHTML = '<span class="text-emerald-700 font-semibold">✓ เปิดใช้งาน Google Gemini AI แล้ว (เก็บคีย์เฉพาะบนเครื่องนี้เท่านั้น)</span>';
+  } else {
+    el.innerHTML = '<span class="text-slate-500">ยังไม่ใส่คีย์ — ใช้ AI ในเครื่อง 100% (ไม่ส่งข้อมูลออกนอกเครื่อง)</span>';
+  }
+}
+
+function saveGeminiKey() {
+  const key = (document.getElementById('settingGeminiKey').value || '').trim();
+  setGeminiApiKey(key);
+  updateGeminiStatusUI();
+  updateOcrModeBadge();
+  showToast(key ? 'บันทึก Google AI Key บนเครื่องนี้แล้ว' : 'ลบ Google AI Key แล้ว (ใช้ AI ในเครื่อง)');
+}
+
+async function testGeminiKey() {
+  const key = (document.getElementById('settingGeminiKey').value || '').trim();
+  if (!key) { showToast('กรุณาวาง Gemini API Key ก่อน', 'warning'); return; }
+  showToast('กำลังทดสอบเชื่อมต่อ Google Gemini API...', 'info');
+  try {
+    const url = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=' + encodeURIComponent(key);
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ contents: [{ parts: [{ text: 'ตอบว่า OK' }] }] })
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error((data && data.error && data.error.message) || ('HTTP ' + res.status));
+    setGeminiApiKey(key);
+    updateGeminiStatusUI();
+    updateOcrModeBadge();
+    showToast('เชื่อมต่อ Google Gemini API สำเร็จ! พร้อมสแกนบัตร');
+  } catch (e) {
+    showToast('ทดสอบไม่ผ่าน: ' + (e.message || e), 'error');
+  }
 }
 
 function closeSettings() {
@@ -1515,6 +1839,7 @@ function closeSettings() {
 
 function saveShopSettings() {
   shopSettings.name = document.getElementById('settingShopName').value.trim() || 'ร้านเกษตรพัฒนาพาณิชย์';
+  shopSettings.sellerName = document.getElementById('settingSellerName').value.trim() || '';
   shopSettings.address = document.getElementById('settingShopAddress').value.trim() || '';
   shopSettings.phone = document.getElementById('settingShopPhone').value.trim() || '';
   shopSettings.defaultInterestRate = Math.max(0, parseFloat(document.getElementById('settingDefaultInterest').value) || 0);
@@ -1564,7 +1889,7 @@ function updateSettingsCloudUI() {
 
 function exportCsv() {
   const head = [
-    'เลขที่สัญญา', 'วันที่ทำสัญญา', 'ชื่อ-นามสกุล', 'เลขบัตรประชาชน', 'โทรศัพท์', 'ที่อยู่',
+    'เลขที่สัญญา', 'วันที่ทำสัญญา', 'ประเภทราคา', 'ชื่อ-นามสกุล', 'เลขบัตรประชาชน', 'โทรศัพท์', 'ที่อยู่',
     'รายการปุ๋ย', 'จำนวนกระสอบ', 'ค่าปุ๋ย', 'ส่วนลด', 'ดอกเบี้ย', 'ยอดสัญญา (บาท)',
     'ชำระแล้ว (บาท)', 'ค่าปรับล่าช้า (บาท)', 'คงเหลือ (บาท)', 'ครบกำหนด', 'สถานะ',
     'เกินกำหนด (วัน)', 'ลิงก์ Google Drive', 'หมายเหตุ'
@@ -1577,6 +1902,7 @@ function exportCsv() {
     return [
       c.contractNo,
       formatThaiDate(new Date(c.createdAt)),
+      c.saleType === 'cash' ? 'เงินสด' : 'เงินเซ็นต์',
       c.customer.name,
       asText(c.customer.citizenId),
       asText(c.customer.phone),

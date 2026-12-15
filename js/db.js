@@ -7,6 +7,7 @@ const DB_VERSION = 2;
 const STORE_NAME = 'contracts';
 const SETTINGS_KEY = 'agri_shop_settings';
 const FB_KEY = 'agri_firebase_config';
+const GEMINI_KEY_STORAGE = 'agri_gemini_api_key_local';
 const SHOP_SETTINGS_DOC_ID = '_SHOP_SETTINGS_';
 
 const DEFAULT_FB_CONFIG = {
@@ -21,15 +22,13 @@ const DEFAULT_FB_CONFIG = {
 
 const DEFAULT_DRIVE_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbwio0FcniWd3NKtKxjqCtdVoh0RttEUpYff4enOLvQ0C_poa_UZfZT2-0kbLwbT0-PcjA/exec';
 
-const COMMON_FORMULAS = [
-  '15-15-15 (เสมอ)',
-  '46-0-0 (ยูเรีย)',
-  '16-20-0 (นาดำ/นาหว่าน)',
-  '0-0-60 (เร่งหัว/หวาน)',
-  '21-0-0 (แอมโมเนียม)',
-  '18-46-0 (ไดแอมโมเนียม)',
-  '16-16-8',
-  '13-13-21'
+const DEFAULT_PRICE_LIST = [
+  { id: 'f_151515', formula: '15-15-15 (เสมอ)', cashPrice: 880, creditPrice: 950 },
+  { id: 'f_4600',   formula: '46-0-0 (ยูเรีย)', cashPrice: 760, creditPrice: 820 },
+  { id: 'f_16200',  formula: '16-20-0 (นาดำ/นาหว่าน)', cashPrice: 820, creditPrice: 880 },
+  { id: 'f_0060',   formula: '0-0-60 (เร่งหัว/หวาน)', cashPrice: 840, creditPrice: 900 },
+  { id: 'f_2100',   formula: '21-0-0 (แอมโมเนียม)', cashPrice: 500, creditPrice: 550 },
+  { id: 'f_18460',  formula: '18-46-0 (ไดแอมโมเนียม)', cashPrice: 1080, creditPrice: 1150 }
 ];
 
 let db = null;
@@ -38,6 +37,7 @@ let contracts = [];
 
 let shopSettings = {
   name: 'ร้านเกษตรพัฒนาพาณิชย์',
+  sellerName: '',
   address: '123 หมู่ 4 ต.หนองบัว อ.เมือง จ.บุรีรัมย์',
   phone: '081-234-5678',
   defaultInterestRate: 0,
@@ -46,6 +46,7 @@ let shopSettings = {
   driveScriptUrl: DEFAULT_DRIVE_SCRIPT_URL,
   driveFolderName: 'ระบบสินเชื่อปุ๋ยเกษตร',
   autoDriveSync: true,
+  priceList: DEFAULT_PRICE_LIST.map(function(x) { return Object.assign({}, x); }),
   updatedAt: null
 };
 
@@ -106,6 +107,9 @@ function loadSettings() {
     if (saved) shopSettings = Object.assign(shopSettings, JSON.parse(saved));
   } catch (e) {}
   if (!shopSettings.driveScriptUrl) shopSettings.driveScriptUrl = DEFAULT_DRIVE_SCRIPT_URL;
+  if (!Array.isArray(shopSettings.priceList) || shopSettings.priceList.length === 0) {
+    shopSettings.priceList = DEFAULT_PRICE_LIST.map(function(x) { return Object.assign({}, x); });
+  }
   applyShopHeaderUI();
 }
 
@@ -119,6 +123,19 @@ function persistSettings(syncToCloud) {
   try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(shopSettings)); } catch (e) {}
   applyShopHeaderUI();
   if (syncToCloud !== false) pushSettingsCloud();
+}
+
+// เก็บ Gemini API Key เฉพาะบนเครื่องนี้เท่านั้น (ไม่ซิงค์ Firebase / ไม่รวมใน Backup JSON / ไม่ลง GitHub)
+function getGeminiApiKey() {
+  try { return (localStorage.getItem(GEMINI_KEY_STORAGE) || '').trim(); } catch (e) { return ''; }
+}
+
+function setGeminiApiKey(key) {
+  try {
+    const clean = String(key || '').trim();
+    if (clean) localStorage.setItem(GEMINI_KEY_STORAGE, clean);
+    else localStorage.removeItem(GEMINI_KEY_STORAGE);
+  } catch (e) {}
 }
 
 function formatShopContactLine(shop) {
@@ -204,6 +221,7 @@ async function pushSettingsCloud() {
       isShopSettings: true,
       deleted: true, // ensures legacy clients ignore this doc
       name: shopSettings.name || '',
+      sellerName: shopSettings.sellerName || '',
       address: shopSettings.address || '',
       phone: shopSettings.phone || '',
       defaultInterestRate: shopSettings.defaultInterestRate || 0,
@@ -212,6 +230,7 @@ async function pushSettingsCloud() {
       driveScriptUrl: shopSettings.driveScriptUrl || DEFAULT_DRIVE_SCRIPT_URL,
       driveFolderName: shopSettings.driveFolderName || 'ระบบสินเชื่อปุ๋ยเกษตร',
       autoDriveSync: !!shopSettings.autoDriveSync,
+      priceList: Array.isArray(shopSettings.priceList) ? shopSettings.priceList : [],
       updatedAt: shopSettings.updatedAt || new Date().toISOString()
     };
     await fsdb.collection('contracts').doc(SHOP_SETTINGS_DOC_ID).set(payload);
@@ -303,6 +322,7 @@ async function syncAll() {
       const localTime = new Date(shopSettings.updatedAt || 0).getTime();
       if (cloudTime > localTime) {
         shopSettings.name = cloudSettingsDoc.name || shopSettings.name;
+        shopSettings.sellerName = cloudSettingsDoc.sellerName != null ? cloudSettingsDoc.sellerName : shopSettings.sellerName;
         shopSettings.address = cloudSettingsDoc.address != null ? cloudSettingsDoc.address : shopSettings.address;
         shopSettings.phone = cloudSettingsDoc.phone != null ? cloudSettingsDoc.phone : shopSettings.phone;
         shopSettings.defaultInterestRate = cloudSettingsDoc.defaultInterestRate || 0;
@@ -311,6 +331,7 @@ async function syncAll() {
         if (cloudSettingsDoc.driveScriptUrl) shopSettings.driveScriptUrl = cloudSettingsDoc.driveScriptUrl;
         if (cloudSettingsDoc.driveFolderName) shopSettings.driveFolderName = cloudSettingsDoc.driveFolderName;
         if (typeof cloudSettingsDoc.autoDriveSync === 'boolean') shopSettings.autoDriveSync = cloudSettingsDoc.autoDriveSync;
+        if (Array.isArray(cloudSettingsDoc.priceList) && cloudSettingsDoc.priceList.length > 0) shopSettings.priceList = cloudSettingsDoc.priceList;
         shopSettings.updatedAt = cloudSettingsDoc.updatedAt;
         try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(shopSettings)); } catch (e) {}
         applyShopHeaderUI();

@@ -55,6 +55,11 @@ function buildContractPrintHtml(contract) {
   const dueDate = parseDateStr(contract.dueDate);
   const shop = contract.shop || shopSettings;
   const shopContact = formatShopContactLine(shop);
+  const sellerDisplayName = (shop.sellerName && shop.sellerName.trim()) ? shop.sellerName.trim() : shop.name;
+  const sellerPartyHtml = (shop.sellerName && shop.sellerName.trim())
+    ? '<b>' + esc(shop.name) + '</b> โดย <b>' + esc(shop.sellerName.trim()) + '</b>'
+    : '<b>' + esc(shop.name) + '</b>';
+  const saleTypeLabel = contract.saleType === 'cash' ? 'เงินสด' : 'เงินเซ็นต์ (เชื่อ)';
   const subtotalAmt = getSubtotalAmount(contract);
   const discount = parseFloat(contract.discount) || 0;
   const interestAmt = parseFloat(contract.interestAmount) || 0;
@@ -160,10 +165,10 @@ function buildContractPrintHtml(contract) {
 
       '<!-- ข้อมูลคู่สัญญา -->' +
       '<div class="space-y-1.5 mb-3 text-[12.5px]">' +
-        '<p class="indent-6">สัญญาฉบับนี้ทำขึ้นระหว่าง <b>' + esc(shop.name) + '</b>' + (shopContact ? ' (' + esc(shopContact) + ')' : '') + ' ซึ่งต่อไปในสัญญานี้เรียกว่า <b>"ผู้ขาย"</b> ฝ่ายหนึ่ง กับ ' +
+        '<p class="indent-6">สัญญาฉบับนี้ทำขึ้นระหว่าง ' + sellerPartyHtml + (shopContact ? ' (' + esc(shopContact) + ')' : '') + ' ซึ่งต่อไปในสัญญานี้เรียกว่า <b>"ผู้ขาย"</b> ฝ่ายหนึ่ง กับ ' +
           '<b>' + esc(contract.customer.name) + '</b> เลขประจำตัวประชาชน <b class="font-mono">' + esc(formatCid(contract.customer.citizenId)) + '</b> ' +
           'เบอร์โทรศัพท์ <b>' + esc(contract.customer.phone || '-') + '</b> ที่อยู่ <b>' + esc(contract.customer.address || '-') + '</b> ซึ่งต่อไปในสัญญานี้เรียกว่า <b>"ผู้ซื้อ"</b> อีกฝ่ายหนึ่ง</p>' +
-        '<p class="indent-6">ผู้ซื้อตกลงซื้อปุ๋ยเป็นเงินเชื่อจากผู้ขาย และได้ตรวจรับสินค้าครบถ้วนถูกต้องตามสภาพเรียบร้อยแล้วในวันทำสัญญา ตามรายการดังต่อไปนี้:</p>' +
+        '<p class="indent-6">ผู้ซื้อตกลงซื้อปุ๋ย (ราคา<b>' + saleTypeLabel + '</b>) จากผู้ขาย และได้ตรวจรับสินค้าครบถ้วนถูกต้องตามสภาพเรียบร้อยแล้วในวันทำสัญญา ตามรายการดังต่อไปนี้:</p>' +
       '</div>' +
 
       '<!-- ตารางรายการปุ๋ย (สมส่วน ไม่ตัดคำตัวเลข) -->' +
@@ -218,7 +223,7 @@ function buildContractPrintHtml(contract) {
       '<!-- ช่องลงลายมือชื่อ (ชื่อ-นามสกุลไม่ตกบรรทัด) -->' +
       '<div style="display:grid;grid-template-columns:repeat(3,1fr);gap:10px;padding-top:4px;">' +
         sigBlock(sigs.buyer, contract.customer.name, 'ผู้ซื้อ / ผู้รับสภาพหนี้') +
-        sigBlock(sigs.seller, shop.name, 'ผู้ขาย / ผู้ส่งมอบ') +
+        sigBlock(sigs.seller, sellerDisplayName, 'ผู้ขาย / ผู้ส่งมอบ') +
         sigBlock(sigs.witness, '......................................', 'พยาน') +
       '</div>' +
     '</div>'
@@ -230,6 +235,7 @@ function buildContractPrintHtml(contract) {
 function buildReceiptPrintHtml(contract, payment) {
   const shop = contract.shop || shopSettings;
   const shopContact = formatShopContactLine(shop);
+  const sellerDisplayName = (shop.sellerName && shop.sellerName.trim()) ? shop.sellerName.trim() : shop.name;
   const payDate = payment.date ? parseDateStr(payment.date) : new Date(payment.createdAt || Date.now());
   const grandTotal = getContractTotal(contract);
   const paidAmt = getPaidAmount(contract);
@@ -279,7 +285,7 @@ function buildReceiptPrintHtml(contract, payment) {
       '</div>' +
       '<div class="grid grid-cols-2 gap-6 text-center text-xs pt-4">' +
         '<div class="px-2"><div class="h-12"></div><div class="border-b border-dotted border-black w-4/5 mx-auto mb-1.5"></div><p class="font-bold whitespace-nowrap">(' + esc(contract.customer.name) + ')</p><p class="text-[11px] text-gray-600">ผู้ชำระเงิน</p></div>' +
-        '<div class="px-2"><div class="h-12"></div><div class="border-b border-dotted border-black w-4/5 mx-auto mb-1.5"></div><p class="font-bold whitespace-nowrap">(' + esc(shop.name) + ')</p><p class="text-[11px] text-gray-600">ผู้รับเงิน</p></div>' +
+        '<div class="px-2"><div class="h-12"></div><div class="border-b border-dotted border-black w-4/5 mx-auto mb-1.5"></div><p class="font-bold whitespace-nowrap">(' + esc(sellerDisplayName) + ')</p><p class="text-[11px] text-gray-600">ผู้รับเงิน</p></div>' +
       '</div>' +
     '</div>'
   );
