@@ -49,7 +49,7 @@
           <i class="fa-solid fa-wheat-awn text-emerald-200"></i>
         </div>
         <div class="min-w-0">
-          <h1 class="text-sm font-bold leading-tight truncate">ระบบสินเชื่อปุ๋ยเกษตร <span class="text-[10px] font-normal text-emerald-200">v6.4</span></h1>
+          <h1 class="text-sm font-bold leading-tight truncate">ระบบสินเชื่อปุ๋ยเกษตร <span class="text-[10px] font-normal text-emerald-200">v6.5</span></h1>
           <p class="text-[11px] text-emerald-100 truncate" id="shopNameDisplay">ร้านเกษตรพัฒนาพาณิชย์</p>
         </div>
       </div>
@@ -674,6 +674,16 @@
         <p id="geminiKeyStatus" class="text-[11px] leading-relaxed"></p>
         <input type="password" id="settingGeminiKey" autocomplete="off" placeholder="วาง Gemini API Key (AIza...) — เก็บเฉพาะในเครื่องนี้"
           class="w-full px-3 py-2 text-xs font-mono border rounded-xl border-slate-300">
+        <div>
+          <label class="block text-[10px] font-semibold text-slate-500 mb-0.5">โมเดล Gemini (เลือกหรือพิมพ์ชื่อโมเดล)</label>
+          <input type="text" id="settingGeminiModel" list="geminiModelOptions" value="gemini-3.5-flash"
+            class="w-full px-3 py-1.5 text-xs font-mono border rounded-xl border-slate-300">
+          <datalist id="geminiModelOptions">
+            <option value="gemini-3.5-flash">gemini-3.5-flash (ใหม่ล่าสุด / เร็ว)</option>
+            <option value="gemini-2.5-flash">gemini-2.5-flash (เสถียร / สำรองอัตโนมัติ)</option>
+            <option value="gemini-2.5-pro">gemini-2.5-pro (แม่นยำสูงสุด)</option>
+          </datalist>
+        </div>
         <div class="grid grid-cols-2 gap-2">
           <button type="button" onclick="saveGeminiKey()" class="px-3 py-2 text-xs font-bold rounded-xl bg-indigo-600 text-white">บันทึกคีย์</button>
           <button type="button" onclick="testGeminiKey()" class="px-3 py-2 text-xs font-semibold rounded-xl bg-indigo-50 text-indigo-700 border border-indigo-200">ทดสอบ Google AI</button>
@@ -909,11 +919,11 @@
   <div id="pdfStageWrap" class="no-print"><div id="pdfRenderStage" class="font-contract text-black"></div></div>
 
   <!-- โมดูลของแอพ (ใช้ classic script เพื่อให้เปิดได้ทั้ง file:// และ HTTPS) -->
-  <script defer src="./js/utils.js?v=6.4"></script>
-  <script defer src="./js/db.js?v=6.4"></script>
-  <script defer src="./js/signature.js?v=6.4"></script>
-  <script defer src="./js/cropper.js?v=6.4"></script>
-  <script defer src="./js/drive.js?v=6.4"></script>
-  <script defer src="./js/app.js?v=6.4"></script>
+  <script defer src="./js/utils.js?v=6.5"></script>
+  <script defer src="./js/db.js?v=6.5"></script>
+  <script defer src="./js/signature.js?v=6.5"></script>
+  <script defer src="./js/cropper.js?v=6.5"></script>
+  <script defer src="./js/drive.js?v=6.5"></script>
+  <script defer src="./js/app.js?v=6.5"></script>
 </body>
 </html>

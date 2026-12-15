@@ -1,4 +1,4 @@
-const CACHE_NAME = 'kaipuy-cache-v6.4';
+const CACHE_NAME = 'kaipuy-cache-v6.5';
 const LOCAL_ASSETS = [
   './',
   './index.html',
