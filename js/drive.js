@@ -268,18 +268,30 @@ async function renderHtmlToPdf(html) {
   const imgs = Array.from(stage.querySelectorAll('img'));
   await Promise.all(imgs.map(function(img) {
     if (img.complete) return Promise.resolve();
-    return new Promise(function(res) { img.onload = res; img.onerror = res; });
+    return new Promise(function(res) {
+      img.onload = res;
+      img.onerror = res;
+      setTimeout(res, 2000);
+    });
   }));
 
+  const isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || '');
   const canvas = await html2canvas(stage, {
-    scale: 2,
+    scale: isMobile ? 1.5 : 2,
     useCORS: true,
     backgroundColor: '#ffffff',
+    scrollX: 0,
+    scrollY: 0,
+    windowWidth: 794,
     logging: false
   });
   stage.innerHTML = '';
 
   const imgData = canvas.toDataURL('image/jpeg', 0.92);
+  const jpgBlob = await new Promise(function(resolve) {
+    canvas.toBlob(function(b) { resolve(b); }, 'image/jpeg', 0.92);
+  });
+
   const { jsPDF } = window.jspdf;
   const pdf = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
   const pageW = pdf.internal.pageSize.getWidth();
@@ -291,7 +303,6 @@ async function renderHtmlToPdf(html) {
   let drawW = maxW;
   let drawH = (canvas.height * drawW) / canvas.width;
   if (drawH > maxH) {
-    // Fit cleanly onto single A4 page if slightly taller, else scale proportionally
     const ratio = maxH / drawH;
     drawW = drawW * ratio;
     drawH = maxH;
@@ -302,7 +313,7 @@ async function renderHtmlToPdf(html) {
   const dataUri = pdf.output('datauristring');
   const base64 = dataUri.split(',')[1];
   const blob = pdf.output('blob');
-  return { base64: base64, blob: blob, dataUri: dataUri };
+  return { base64: base64, blob: blob, dataUri: dataUri, jpgBlob: jpgBlob, jpgDataUrl: imgData };
 }
 
 async function downloadContractPdf(contract) {
