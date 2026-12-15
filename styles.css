@@ -51,17 +51,24 @@ input, select, textarea, button {
   background-size: 16px 16px;
 }
 
-/* Offscreen PDF render stage */
-#pdfRenderStage {
+/* Offscreen PDF render stage (safe for iOS/Android WebKit) */
+#pdfStageWrap {
   position: fixed;
-  left: -99999px;
+  left: 0;
   top: 0;
+  width: 0;
+  height: 0;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: -10;
+}
+
+#pdfRenderStage {
   width: 794px; /* A4 width at 96 DPI */
   background: #ffffff;
   color: #000000;
-  padding: 36px 44px;
+  padding: 32px 40px;
   box-sizing: border-box;
-  z-index: -1;
 }
 
 /* Subtle scrollbar */

@@ -6,9 +6,9 @@
   <meta name="theme-color" content="#047857">
   <title>ระบบสินเชื่อปุ๋ยเกษตร</title>
 
-  <link rel="manifest" href="./manifest.json">
+  <link rel="manifest" href="./manifest.json?v=5">
   <link rel="icon" type="image/svg+xml" href="./icon.svg">
-  <link rel="stylesheet" href="./styles.css">
+  <link rel="stylesheet" href="./styles.css?v=5">
 
   <script src="https://cdn.tailwindcss.com"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -49,7 +49,7 @@
           <i class="fa-solid fa-wheat-awn text-emerald-200"></i>
         </div>
         <div class="min-w-0">
-          <h1 class="text-sm font-bold leading-tight truncate">ระบบสินเชื่อปุ๋ยเกษตร</h1>
+          <h1 class="text-sm font-bold leading-tight truncate">ระบบสินเชื่อปุ๋ยเกษตร <span class="text-[10px] font-normal text-emerald-200">v5</span></h1>
           <p class="text-[11px] text-emerald-100 truncate" id="shopNameDisplay">ร้านเกษตรพัฒนาพาณิชย์</p>
         </div>
       </div>
@@ -772,21 +772,29 @@
           <i class="fa-solid fa-xmark"></i>
         </button>
       </div>
-      <div class="p-2.5 bg-slate-100 border-b border-slate-200 grid grid-cols-1 sm:grid-cols-3 gap-2">
+      <div id="pwaPrintTip" class="hidden bg-amber-50 border-b border-amber-200 px-3 py-1.5 text-[11px] text-amber-800 font-semibold text-center">
+        โหมดแอพหน้าจอหลัก: กดปุ่ม "พิมพ์ / แชร์ PDF" หรือ "พิมพ์ / แชร์รูป A4" แล้วเลือก "พิมพ์ (Print)" ได้เลย
+      </div>
+      <div class="p-2.5 bg-slate-100 border-b border-slate-200 grid grid-cols-2 sm:grid-cols-4 gap-2">
         <button type="button" id="previewSharePdfBtn" onclick="shareOrOpenPreparedPdf()" disabled
-          class="py-2.5 px-3 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-bold rounded-xl shadow flex items-center justify-center gap-1.5">
+          class="py-2.5 px-2.5 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-bold rounded-xl shadow flex items-center justify-center gap-1.5">
           <i class="fa-solid fa-print"></i>
-          <span>พิมพ์ / แชร์ PDF (แนะนำ)</span>
+          <span>พิมพ์ / แชร์ PDF</span>
+        </button>
+        <button type="button" id="previewShareJpgBtn" onclick="shareOrSavePreparedJpg()" disabled
+          class="py-2.5 px-2.5 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white text-xs font-bold rounded-xl shadow flex items-center justify-center gap-1.5">
+          <i class="fa-solid fa-image"></i>
+          <span>พิมพ์ / แชร์รูป A4</span>
         </button>
         <button type="button" id="previewDownloadPdfBtn" onclick="downloadPreparedPdf()" disabled
-          class="py-2.5 px-3 bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white text-xs font-bold rounded-xl shadow flex items-center justify-center gap-1.5">
+          class="py-2.5 px-2.5 bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white text-xs font-bold rounded-xl shadow flex items-center justify-center gap-1.5">
           <i class="fa-solid fa-file-pdf"></i>
-          <span>ดาวน์โหลดไฟล์ PDF</span>
+          <span>โหลด PDF</span>
         </button>
         <button type="button" onclick="nativeBrowserPrint()"
-          class="py-2.5 px-3 bg-slate-800 hover:bg-black text-white text-xs font-semibold rounded-xl flex items-center justify-center gap-1.5">
+          class="py-2.5 px-2.5 bg-slate-800 hover:bg-black text-white text-xs font-semibold rounded-xl flex items-center justify-center gap-1.5">
           <i class="fa-solid fa-globe"></i>
-          <span>สั่งพิมพ์ตรง (เบราว์เซอร์)</span>
+          <span>สั่งพิมพ์ตรง</span>
         </button>
       </div>
       <div class="p-3 overflow-y-auto bg-slate-200 flex-1">
@@ -797,14 +805,14 @@
 
   <!-- พิมพ์สัญญา / ใบเสร็จ ขนาด A4 -->
   <div id="printArea" class="hidden font-contract text-black"></div>
-  <!-- พื้นที่เรนเดอร์ PDF แบบซ่อน -->
-  <div id="pdfRenderStage" class="no-print font-contract text-black"></div>
+  <!-- พื้นที่เรนเดอร์ PDF แบบซ่อน (ปลอดภัยบน iOS/Android) -->
+  <div id="pdfStageWrap" class="no-print"><div id="pdfRenderStage" class="font-contract text-black"></div></div>
 
   <!-- โมดูลของแอพ (ใช้ classic script เพื่อให้เปิดได้ทั้ง file:// และ HTTPS) -->
-  <script defer src="./js/utils.js"></script>
-  <script defer src="./js/db.js"></script>
-  <script defer src="./js/signature.js"></script>
-  <script defer src="./js/drive.js"></script>
-  <script defer src="./js/app.js"></script>
+  <script defer src="./js/utils.js?v=5"></script>
+  <script defer src="./js/db.js?v=5"></script>
+  <script defer src="./js/signature.js?v=5"></script>
+  <script defer src="./js/drive.js?v=5"></script>
+  <script defer src="./js/app.js?v=5"></script>
 </body>
 </html>
