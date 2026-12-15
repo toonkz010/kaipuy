@@ -49,7 +49,7 @@
           <i class="fa-solid fa-wheat-awn text-emerald-200"></i>
         </div>
         <div class="min-w-0">
-          <h1 class="text-sm font-bold leading-tight truncate">ระบบสินเชื่อปุ๋ยเกษตร <span class="text-[10px] font-normal text-emerald-200">v6</span></h1>
+          <h1 class="text-sm font-bold leading-tight truncate">ระบบสินเชื่อปุ๋ยเกษตร <span class="text-[10px] font-normal text-emerald-200">v6.4</span></h1>
           <p class="text-[11px] text-emerald-100 truncate" id="shopNameDisplay">ร้านเกษตรพัฒนาพาณิชย์</p>
         </div>
       </div>
@@ -151,7 +151,10 @@
               <img id="cardImagePreview" class="w-full h-full object-cover hidden" alt="รูปบัตร">
               <span id="cardBadge" class="hidden absolute bottom-1 right-1 bg-black/60 text-white text-[9px] px-1.5 py-0.5 rounded">แตะเปลี่ยน</span>
             </div>
-            <button type="button" onclick="document.getElementById('cardGalleryInput').click()" class="w-full text-[11px] text-slate-500 underline mt-1">เลือกจากคลังภาพ</button>
+            <div class="flex items-center justify-center gap-2.5 mt-1">
+              <button type="button" onclick="document.getElementById('cardGalleryInput').click()" class="text-[11px] text-slate-500 underline">เลือกจากคลังภาพ</button>
+              <button type="button" onclick="recropExistingCard()" class="text-[11px] text-emerald-700 underline font-semibold">จัดกรอบใหม่</button>
+            </div>
             <input type="file" id="cardPhotoInput" accept="image/*" capture="environment" class="hidden" onchange="handleImage(event, 'card')">
             <input type="file" id="cardGalleryInput" accept="image/*" class="hidden" onchange="handleImage(event, 'card')">
           </div>
@@ -175,7 +178,7 @@
         <div id="ocrPanel" class="hidden space-y-2 pt-1">
           <div class="bg-emerald-50 border border-emerald-200 rounded-xl px-2.5 py-1.5 text-[10px] text-emerald-800 flex items-center gap-1.5">
             <i class="fa-solid fa-shield-halved text-emerald-600"></i>
-            <span><b>ปลอดภัย 100%:</b> AI สแกนบัตรทำงานในเครื่องนี้เท่านั้น ไม่ส่งรูปบัตรออกไปยังเซิร์ฟเวอร์ภายนอก</span>
+            <span id="ocrPrivacyBadgeText"><b>ปลอดภัย 100%:</b> AI สแกนบัตรทำงานในเครื่องนี้เท่านั้น ไม่ส่งรูปบัตรออกไปยังเซิร์ฟเวอร์ภายนอก</span>
           </div>
           <button type="button" id="ocrBtn" onclick="runCardOcr()"
             class="w-full py-2.5 bg-blue-600 hover:bg-blue-700 active:scale-[0.99] disabled:opacity-60 text-white font-bold rounded-xl shadow flex items-center justify-center gap-2 text-sm">
@@ -192,12 +195,29 @@
 
       <!-- 3. รายการปุ๋ย + ส่วนลด / ดอกเบี้ย / ค่าปรับ -->
       <div class="bg-white rounded-2xl p-4 shadow-sm border border-slate-200 space-y-3">
-        <div class="flex items-center justify-between border-b pb-2">
+        <div class="flex items-center justify-between border-b pb-2 gap-2">
           <span class="font-bold text-slate-800 text-sm flex items-center gap-1.5">
             <i class="fa-solid fa-cubes-stacked text-emerald-600"></i> 3. รายการปุ๋ยที่เบิก
           </span>
-          <button type="button" onclick="addFertilizerRow()" class="text-xs bg-emerald-50 hover:bg-emerald-100 text-emerald-700 px-2.5 py-1 rounded-lg font-medium flex items-center gap-1 border border-emerald-200">
-            <i class="fa-solid fa-plus"></i> เพิ่มรายการ
+          <div class="flex items-center gap-1.5">
+            <button type="button" onclick="openPriceCatalogModal()" class="text-[11px] bg-blue-50 hover:bg-blue-100 text-blue-700 px-2 py-1 rounded-lg font-medium flex items-center gap-1 border border-blue-200">
+              <i class="fa-solid fa-tags"></i> ตั้งราคาปุ๋ย
+            </button>
+            <button type="button" onclick="addFertilizerRow()" class="text-xs bg-emerald-50 hover:bg-emerald-100 text-emerald-700 px-2.5 py-1 rounded-lg font-medium flex items-center gap-1 border border-emerald-200">
+              <i class="fa-solid fa-plus"></i> เพิ่มรายการ
+            </button>
+          </div>
+        </div>
+
+        <!-- เลือกประเภทราคา เงินเซ็นต์ / เงินสด -->
+        <div class="bg-slate-100 p-1 rounded-xl flex items-center gap-1">
+          <button type="button" id="saleTypeCreditBtn" onclick="setSaleType('credit', true)"
+            class="flex-1 py-1.5 text-xs font-bold rounded-lg bg-emerald-600 text-white shadow-sm transition">
+            <i class="fa-solid fa-file-invoice-dollar"></i> ราคาเงินเซ็นต์ (เชื่อ)
+          </button>
+          <button type="button" id="saleTypeCashBtn" onclick="setSaleType('cash', true)"
+            class="flex-1 py-1.5 text-xs font-semibold rounded-lg text-slate-600 hover:bg-white transition">
+            <i class="fa-solid fa-money-bill-wave"></i> ราคาเงินสด
           </button>
         </div>
 
@@ -617,10 +637,14 @@
 
       <!-- ข้อมูลร้าน & ค่าเริ่มต้นดอกเบี้ย/ค่าปรับ (ซิงค์ข้ามเครื่อง) -->
       <div class="space-y-2.5">
-        <h4 class="text-xs font-bold text-slate-700">ข้อมูลร้านค้า (ซิงค์ข้ามเครื่องอัตโนมัติ)</h4>
+        <h4 class="text-xs font-bold text-slate-700">ข้อมูลร้านค้า & ผู้ขาย (ซิงค์ข้ามเครื่องอัตโนมัติ)</h4>
         <input type="text" id="settingShopName" placeholder="ชื่อร้านค้า / ผู้ให้สินเชื่อ" class="w-full px-3 py-2 text-xs border rounded-xl border-slate-300">
+        <input type="text" id="settingSellerName" placeholder="ชื่อผู้ขาย / ผู้ลงนามในสัญญา (เช่น นายสมศักดิ์ มั่นคง)" class="w-full px-3 py-2 text-xs border rounded-xl border-slate-300">
         <input type="text" id="settingShopAddress" placeholder="ที่อยู่ร้านค้า" class="w-full px-3 py-2 text-xs border rounded-xl border-slate-300">
         <input type="tel" id="settingShopPhone" placeholder="เบอร์โทรศัพท์ร้านค้า เช่น 081-234-5678" class="w-full px-3 py-2 text-xs border rounded-xl border-slate-300">
+        <button type="button" onclick="closeSettings(); openPriceCatalogModal();" class="w-full px-3 py-2 text-xs font-semibold rounded-xl bg-blue-50 text-blue-700 border border-blue-200 flex items-center justify-center gap-1.5">
+          <i class="fa-solid fa-tags"></i> จัดการตารางราคาปุ๋ย (เงินสด / เงินเซ็นต์)
+        </button>
         <div class="grid grid-cols-3 gap-2">
           <div>
             <label class="block text-[10px] text-slate-500 mb-0.5">ดอกเบี้ยเริ่มต้น %/ด.</label>
@@ -640,6 +664,23 @@
           </div>
         </div>
         <button type="button" onclick="saveShopSettings()" class="w-full px-4 py-2 text-xs font-bold rounded-xl bg-emerald-600 text-white">บันทึกและซิงค์ข้อมูลร้าน</button>
+      </div>
+
+      <!-- Google AI (Gemini) สแกนบัตรประชาชน (เก็บคีย์เฉพาะเครื่องนี้ ไม่หลุดขึ้นคลาวด์/GitHub) -->
+      <div class="border-t pt-3 space-y-2">
+        <h4 class="text-xs font-bold text-slate-700 flex items-center gap-1.5">
+          <i class="fa-solid fa-wand-magic-sparkles text-indigo-600"></i> Google Gemini AI สแกนบัตรประชาชน (แม่นยำสูง)
+        </h4>
+        <p id="geminiKeyStatus" class="text-[11px] leading-relaxed"></p>
+        <input type="password" id="settingGeminiKey" autocomplete="off" placeholder="วาง Gemini API Key (AIza...) — เก็บเฉพาะในเครื่องนี้"
+          class="w-full px-3 py-2 text-xs font-mono border rounded-xl border-slate-300">
+        <div class="grid grid-cols-2 gap-2">
+          <button type="button" onclick="saveGeminiKey()" class="px-3 py-2 text-xs font-bold rounded-xl bg-indigo-600 text-white">บันทึกคีย์</button>
+          <button type="button" onclick="testGeminiKey()" class="px-3 py-2 text-xs font-semibold rounded-xl bg-indigo-50 text-indigo-700 border border-indigo-200">ทดสอบ Google AI</button>
+        </div>
+        <p class="text-[10px] text-slate-500 leading-relaxed">
+          <i class="fa-solid fa-lock text-emerald-600"></i> <b>ความปลอดภัย:</b> คีย์ถูกเก็บเฉพาะในเครื่องนี้เท่านั้น ไม่ซิงค์ขึ้น Firebase/Drive/GitHub และรูปบัตรถูกส่งผ่าน HTTPS ตรงสู่ Google API โดยไม่ผ่านเซิร์ฟเวอร์ตัวกลาง (หากต้องการนโยบาย Google ไม่เก็บข้อมูลไปเทรน แนะนำเปิด Billing บน Google AI Studio หรือเว้นว่างเพื่อใช้ AI ในเครื่อง 100%)
+        </p>
       </div>
 
       <!-- Google Drive Sync (รูป + PDF) -->
@@ -719,6 +760,106 @@
     </div>
   </div>
 
+  <!-- ==================== MODAL: กล้องกรอบเล็งบัตรประชาชน (1.586:1) ==================== -->
+  <div id="cardCameraModal" class="no-print fixed inset-0 bg-black z-[68] hidden flex flex-col">
+    <div class="p-3 bg-black/80 text-white flex items-center justify-between z-10">
+      <div class="text-xs font-bold flex items-center gap-1.5">
+        <i class="fa-solid fa-id-card text-emerald-400"></i> วางบัตรประชาชนให้เต็มกรอบสีเขียว
+      </div>
+      <button type="button" onclick="closeCardCameraModal()" class="text-white text-xl px-2"><i class="fa-solid fa-xmark"></i></button>
+    </div>
+    <div class="relative flex-1 overflow-hidden flex items-center justify-center bg-black">
+      <video id="cardCameraVideo" playsinline autoplay muted class="w-full h-full object-cover"></video>
+      <!-- กรอบเล็งบัตรประชาชนอัตราส่วน 85.6 x 53.98 มม. -->
+      <div id="cardCameraGuide" style="aspect-ratio:85.6/53.98;width:90%;max-width:520px;box-shadow:0 0 0 9999px rgba(0,0,0,0.58);"
+        class="pointer-events-none absolute border-[3px] border-emerald-400 rounded-2xl">
+        <div class="absolute -top-6 inset-x-0 text-center text-[11px] text-emerald-300 font-semibold">จัดขอบบัตรทั้ง 4 ด้านให้พอดีกรอบ</div>
+      </div>
+    </div>
+    <div class="p-4 bg-black/90 flex items-center justify-center gap-3 z-10">
+      <button type="button" onclick="closeCardCameraModal(); document.getElementById('cardGalleryInput').click();"
+        class="px-4 py-3 rounded-xl bg-slate-700 text-white text-xs font-semibold">
+        <i class="fa-regular fa-images"></i> คลังภาพ
+      </button>
+      <button type="button" onclick="captureFromCardCamera()"
+        class="flex-1 max-w-xs py-3.5 rounded-2xl bg-emerald-500 hover:bg-emerald-600 text-white font-bold text-sm shadow-lg flex items-center justify-center gap-2">
+        <i class="fa-solid fa-camera text-base"></i> ถ่ายรูป (ตัดตามกรอบเต็มใบ)
+      </button>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL: ตัดกรอบ / ซูม / หมุน บัตรประชาชน ==================== -->
+  <div id="cardCropModal" class="no-print fixed inset-0 bg-black/80 z-[68] hidden flex items-center justify-center p-3">
+    <div class="bg-white rounded-2xl max-w-md w-full overflow-hidden shadow-2xl">
+      <div class="p-3.5 bg-emerald-700 text-white flex items-center justify-between">
+        <div class="text-sm font-bold flex items-center gap-1.5">
+          <i class="fa-solid fa-crop-simple"></i> จัดกรอบบัตรประชาชนให้เต็มใบ
+        </div>
+        <button type="button" onclick="closeCardCropModal()" class="text-white text-xl px-1"><i class="fa-solid fa-xmark"></i></button>
+      </div>
+      <div class="p-4 space-y-3">
+        <p class="text-[11px] text-slate-500 text-center">ลากนิ้วเพื่อเลื่อนภาพ ปรับซูมหรือหมุนให้บัตรเต็มกรอบสีเขียว</p>
+        <div class="relative rounded-xl overflow-hidden border-[3px] border-emerald-500 bg-slate-900">
+          <canvas id="cardCropCanvas" width="760" height="479" class="w-full h-auto block touch-none cursor-grab"></canvas>
+        </div>
+        <div class="flex items-center gap-2">
+          <i class="fa-solid fa-magnifying-glass-minus text-slate-400 text-xs"></i>
+          <input type="range" id="cropZoomSlider" min="1" max="3.5" step="0.05" value="1" oninput="onCropZoomChange(this.value)" class="flex-1 accent-emerald-600">
+          <i class="fa-solid fa-magnifying-glass-plus text-slate-400 text-xs"></i>
+        </div>
+        <div class="grid grid-cols-2 gap-2">
+          <button type="button" onclick="rotateCropImage()" class="py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold">
+            <i class="fa-solid fa-rotate-right"></i> หมุนภาพ 90°
+          </button>
+          <button type="button" onclick="resetCropTransform()" class="py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold">
+            <i class="fa-solid fa-arrows-to-dot"></i> รีเซ็ตตำแหน่ง
+          </button>
+        </div>
+        <button type="button" onclick="confirmCardCrop()" class="w-full py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm shadow flex items-center justify-center gap-1.5">
+          <i class="fa-solid fa-check"></i> ใช้รูปนี้ (ตัดเต็มกรอบ + สแกน AI)
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL: ตั้งราคาปุ๋ย (เงินสด / เงินเซ็นต์) ==================== -->
+  <div id="priceCatalogModal" class="no-print fixed inset-0 bg-black/60 z-[58] hidden flex items-center justify-center p-3">
+    <div class="bg-white rounded-2xl max-w-md w-full max-h-[92vh] flex flex-col shadow-2xl overflow-hidden">
+      <div class="p-4 bg-blue-700 text-white flex items-center justify-between">
+        <div>
+          <h3 class="font-bold text-base flex items-center gap-1.5">
+            <i class="fa-solid fa-tags"></i> ตั้งราคาปุ๋ย (เงินสด / เงินเซ็นต์)
+          </h3>
+          <p class="text-[11px] text-blue-100">ซิงค์ราคาข้ามเครื่องอัตโนมัติ ดึงราคาใส่สัญญาได้ทันที</p>
+        </div>
+        <button type="button" onclick="closePriceCatalogModal()" class="text-white text-xl p-1"><i class="fa-solid fa-xmark"></i></button>
+      </div>
+      <div class="p-4 overflow-y-auto space-y-4">
+        <div class="bg-slate-50 border border-slate-200 rounded-xl p-3 space-y-2">
+          <input type="text" id="priceFormulaInput" placeholder="ชื่อสูตรปุ๋ย เช่น 15-15-15 (เสมอ)"
+            class="w-full px-3 py-2 text-xs border rounded-xl border-slate-300 bg-white">
+          <div class="grid grid-cols-2 gap-2">
+            <div>
+              <label class="block text-[10px] font-semibold text-blue-700 mb-0.5">ราคาเงินสด (บาท/กส.)</label>
+              <input type="number" id="priceCashInput" min="0" step="any" placeholder="เช่น 880"
+                class="w-full px-3 py-2 text-xs border rounded-xl border-blue-300 bg-white text-right font-bold">
+            </div>
+            <div>
+              <label class="block text-[10px] font-semibold text-emerald-700 mb-0.5">ราคาเงินเซ็นต์ (บาท/กส.)</label>
+              <input type="number" id="priceCreditInput" min="0" step="any" placeholder="เช่น 950"
+                class="w-full px-3 py-2 text-xs border rounded-xl border-emerald-300 bg-white text-right font-bold">
+            </div>
+          </div>
+          <button type="button" id="priceCatalogSubmitBtn" onclick="savePriceCatalogItem()"
+            class="w-full py-2 bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold rounded-xl">
+            เพิ่มสูตรและราคาปุ๋ย
+          </button>
+        </div>
+        <div id="priceCatalogList" class="space-y-2"></div>
+      </div>
+    </div>
+  </div>
+
   <!-- ==================== MODAL: ตัวอย่างเอกสาร & สั่งพิมพ์ (รองรับ PWA หน้าจอหลัก) ==================== -->
   <div id="printPreviewModal" class="no-print fixed inset-0 bg-black/75 z-[65] hidden flex items-center justify-center p-2 sm:p-4">
     <div class="bg-white rounded-2xl max-w-2xl w-full max-h-[94vh] flex flex-col shadow-2xl overflow-hidden">
@@ -768,10 +909,11 @@
   <div id="pdfStageWrap" class="no-print"><div id="pdfRenderStage" class="font-contract text-black"></div></div>
 
   <!-- โมดูลของแอพ (ใช้ classic script เพื่อให้เปิดได้ทั้ง file:// และ HTTPS) -->
-  <script defer src="./js/utils.js?v=6"></script>
-  <script defer src="./js/db.js?v=6"></script>
-  <script defer src="./js/signature.js?v=6"></script>
-  <script defer src="./js/drive.js?v=6.1"></script>
-  <script defer src="./js/app.js?v=6"></script>
+  <script defer src="./js/utils.js?v=6.4"></script>
+  <script defer src="./js/db.js?v=6.4"></script>
+  <script defer src="./js/signature.js?v=6.4"></script>
+  <script defer src="./js/cropper.js?v=6.4"></script>
+  <script defer src="./js/drive.js?v=6.4"></script>
+  <script defer src="./js/app.js?v=6.4"></script>
 </body>
 </html>
