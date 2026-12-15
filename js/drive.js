@@ -102,23 +102,26 @@ function buildContractPrintHtml(contract) {
   }
 
   const cardImgTag = contract.cardPhoto
-    ? '<img src="' + contract.cardPhoto + '" class="w-full h-[195px] object-contain bg-white p-1">'
-    : '<div class="w-full h-[195px] bg-gray-50 flex items-center justify-center text-xs text-gray-400">ไม่มีรูปบัตรประชาชน</div>';
+    ? '<div style="width:100%;height:210px;background:#fff;display:flex;align-items:center;justify-content:center;padding:4px;box-sizing:border-box;"><img src="' + contract.cardPhoto + '" style="max-width:100%;max-height:202px;object-fit:contain;"></div>'
+    : '<div style="width:100%;height:210px;background:#f9fafb;display:flex;align-items:center;justify-content:center;font-size:12px;color:#9ca3af;">ไม่มีรูปบัตรประชาชน</div>';
   const pickupImgTag = contract.pickupPhoto
-    ? '<img src="' + contract.pickupPhoto + '" class="w-full h-[195px] object-contain bg-white p-1">'
-    : '<div class="w-full h-[195px] bg-gray-50 flex items-center justify-center text-xs text-gray-400">ไม่มีรูปขณะรับมอบสินค้า</div>';
+    ? '<div style="width:100%;height:210px;background:#fff;display:flex;align-items:center;justify-content:center;padding:4px;box-sizing:border-box;"><img src="' + contract.pickupPhoto + '" style="max-width:100%;max-height:202px;object-fit:contain;"></div>'
+    : '<div style="width:100%;height:210px;background:#f9fafb;display:flex;align-items:center;justify-content:center;font-size:12px;color:#9ca3af;">ไม่มีรูปขณะรับมอบสินค้า</div>';
 
   const sigs = contract.signatures || {};
-  const sigBlock = function(imgData, labelName, roleText) {
+  const sigBlock = function(imgData, rawName, roleText) {
+    const cleanName = String(rawName || '');
+    const len = cleanName.length;
+    const nameFontSize = len > 32 ? '9px' : (len > 24 ? '10px' : '11.5px');
     const sigVisual = imgData
-      ? '<div class="h-14 flex items-end justify-center pb-1"><img src="' + imgData + '" class="max-h-13 max-w-[90%] object-contain"></div>'
-      : '<div class="h-14"></div>';
+      ? '<div style="height:54px;display:flex;align-items:flex-end;justify-content:center;padding-bottom:4px;"><img src="' + imgData + '" style="max-height:50px;max-width:92%;object-fit:contain;"></div>'
+      : '<div style="height:54px;"></div>';
     return (
-      '<div class="px-1 text-center">' +
+      '<div style="padding:0 4px;text-align:center;">' +
         sigVisual +
-        '<div class="border-b border-dotted border-black w-11/12 mx-auto mb-1.5"></div>' +
-        '<p class="font-bold text-[11.5px] leading-snug whitespace-nowrap overflow-hidden text-ellipsis">(' + labelName + ')</p>' +
-        '<p class="text-[10.5px] text-gray-700 mt-0.5">' + roleText + '</p>' +
+        '<div style="border-bottom:1px dotted #000;width:90%;margin:0 auto 6px auto;"></div>' +
+        '<p style="font-weight:700;font-size:' + nameFontSize + ';line-height:1.35;white-space:nowrap;margin:0;">(' + esc(cleanName) + ')</p>' +
+        '<p style="font-size:10.5px;color:#374151;margin:2px 0 0 0;white-space:nowrap;">' + roleText + '</p>' +
       '</div>'
     );
   };
@@ -164,14 +167,14 @@ function buildContractPrintHtml(contract) {
       '</div>' +
 
       '<!-- ตารางรายการปุ๋ย (สมส่วน ไม่ตัดคำตัวเลข) -->' +
-      '<table class="w-full border-collapse border border-black text-[12px] mb-3" style="table-layout:fixed">' +
+      '<table class="w-full border-collapse border border-black mb-3" style="table-layout:fixed;font-size:12px;">' +
         '<thead>' +
           '<tr class="bg-gray-100 border-b border-black">' +
-            '<th class="py-1.5 border-r border-black w-[7%] text-center">ลำดับ</th>' +
-            '<th class="py-1.5 px-2.5 border-r border-black w-[43%] text-left">รายการสูตรปุ๋ย</th>' +
-            '<th class="py-1.5 border-r border-black w-[13%] text-center">จำนวน (กส.)</th>' +
-            '<th class="py-1.5 px-2.5 border-r border-black w-[17%] text-right">ราคา/กส. (บาท)</th>' +
-            '<th class="py-1.5 px-2.5 w-[20%] text-right">จำนวนเงิน (บาท)</th>' +
+            '<th class="py-1.5 border-r border-black text-center" style="width:7%;">ลำดับ</th>' +
+            '<th class="py-1.5 px-2.5 border-r border-black text-left" style="width:43%;">รายการสูตรปุ๋ย</th>' +
+            '<th class="py-1.5 border-r border-black text-center" style="width:13%;">จำนวน (กส.)</th>' +
+            '<th class="py-1.5 px-2.5 border-r border-black text-right" style="width:17%;">ราคา/กส. (บาท)</th>' +
+            '<th class="py-1.5 px-2.5 text-right" style="width:20%;">จำนวนเงิน (บาท)</th>' +
           '</tr>' +
         '</thead>' +
         '<tbody>' +
@@ -213,10 +216,10 @@ function buildContractPrintHtml(contract) {
       '</div>' +
 
       '<!-- ช่องลงลายมือชื่อ (ชื่อ-นามสกุลไม่ตกบรรทัด) -->' +
-      '<div class="grid grid-cols-3 gap-3 pt-1">' +
-        sigBlock(sigs.buyer, esc(contract.customer.name), 'ผู้ซื้อ / ผู้รับสภาพหนี้') +
-        sigBlock(sigs.seller, esc(shop.name), 'ผู้ขาย / ผู้ส่งมอบ') +
-        sigBlock(sigs.witness, '............................................', 'พยาน') +
+      '<div style="display:grid;grid-template-columns:repeat(3,1fr);gap:10px;padding-top:4px;">' +
+        sigBlock(sigs.buyer, contract.customer.name, 'ผู้ซื้อ / ผู้รับสภาพหนี้') +
+        sigBlock(sigs.seller, shop.name, 'ผู้ขาย / ผู้ส่งมอบ') +
+        sigBlock(sigs.witness, '......................................', 'พยาน') +
       '</div>' +
     '</div>'
   );
