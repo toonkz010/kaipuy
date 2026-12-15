@@ -699,20 +699,40 @@ function printReceiptDocument(contract, payment) {
   doPrintHtml(buildReceiptPrintHtml(contract, payment));
 }
 
-function doPrintHtml(html, onDone) {
+async function doPrintHtml(html, onDone) {
   const printContainer = document.getElementById('printArea');
   printContainer.innerHTML = html;
   printContainer.classList.remove('hidden');
+
+  // รอให้รูปบัตร รูปรับปุ๋ย และลายเซ็นโหลดครบก่อนสั่งพิมพ์ (สำคัญมากบนมือถือ)
+  const imgs = Array.from(printContainer.querySelectorAll('img'));
+  await Promise.all(imgs.map(function(img) {
+    if (img.complete) return Promise.resolve();
+    return new Promise(function(res) {
+      img.onload = res;
+      img.onerror = res;
+      setTimeout(res, 1500);
+    });
+  }));
+
   let finished = false;
   const done = function() {
     if (finished) return;
     finished = true;
     window.removeEventListener('afterprint', done);
-    printContainer.classList.add('hidden');
     if (typeof onDone === 'function') onDone();
   };
   window.addEventListener('afterprint', done);
-  setTimeout(function() { window.print(); done(); }, 350);
+
+  // ไม่ซ่อน #printArea ทันทีหลัง window.print() เพราะบนมือถือ window.print() ทำงานแบบไม่รอ
+  setTimeout(function() {
+    window.print();
+    // กรณีบางเบราว์เซอร์บนมือถือไม่ยิง afterprint ให้เรียก onDone หลังจากกลับเข้าหน้าต่าง
+    window.addEventListener('focus', function onFocusBack() {
+      window.removeEventListener('focus', onFocusBack);
+      setTimeout(done, 500);
+    }, { once: true });
+  }, 250);
 }
 
 function printContractById(id) {
