@@ -580,6 +580,7 @@ function setSaleType(type, updateExistingRows) {
       creditBtn.className = 'flex-1 py-1.5 text-xs font-semibold rounded-lg text-slate-600 hover:bg-white transition';
     }
   }
+  refreshFormDatalists();
   if (updateExistingRows !== false) {
     document.querySelectorAll('.fertilizer-item-row').forEach(function(row) {
       onProductSelectChange(row.id, true);
@@ -592,10 +593,15 @@ function formatItemLabel(it) {
   return (it.formula || '') + (it.brand ? ' (' + it.brand + ')' : '');
 }
 
+/**
+ * สร้างรายการตัวเลือกปุ๋ยในดรอปดาวน์แบบกระชับ อ่านง่าย (แสดงเฉพาะสูตร ยี่ห้อ และราคาตามประเภทที่เลือก)
+ */
 function buildProductSelectOptionsHtml(selectedId) {
   let html = '<option value="">-- เลือกสูตร / ยี่ห้อปุ๋ย --</option>';
   getPriceList().forEach(function(p) {
-    const label = formatItemLabel(p) + ' — เซ็นต์ ฿' + money(p.creditPrice) + ' / สด ฿' + money(p.cashPrice);
+    const activePrice = currentSaleType === 'cash' ? p.cashPrice : p.creditPrice;
+    const priceSuffix = (parseFloat(activePrice) || 0) > 0 ? ' — ฿' + money(activePrice) : '';
+    const label = formatItemLabel(p) + priceSuffix;
     const sel = (selectedId && selectedId === p.id) ? ' selected' : '';
     html += '<option value="' + esc(p.id) + '"' + sel + '>' + esc(label) + '</option>';
   });
@@ -727,7 +733,7 @@ function onProductSelectChange(rowId, forceUpdatePrice, keepExistingPrice) {
       priceEl.value = targetPrice;
     }
     if (hint) {
-      hint.innerText = 'สด ฿' + money(match.cashPrice) + ' | เซ็นต์ ฿' + money(match.creditPrice);
+      hint.innerText = (currentSaleType === 'cash' ? 'เงินสด ฿' : 'เงินเซ็นต์ ฿') + money(targetPrice) + ' / กส.';
       hint.classList.remove('hidden');
     }
     calculateTotals();
