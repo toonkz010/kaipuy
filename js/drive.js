@@ -59,6 +59,12 @@ function sanitizeName_(str) {
 // - Signatures: CSS Grid repeat(3, 1fr), centered, equal-width CSS dotted borders (130px)
 // ============================================================
 
+function formatThaiDateWithTime(d) {
+  if (!d || isNaN(d.getTime())) return '-';
+  const z = function(n) { return String(n).padStart(2, '0'); };
+  return formatThaiDate(d) + ' เวลา ' + z(d.getHours()) + ':' + z(d.getMinutes()) + ' น.';
+}
+
 function buildContractPrintHtml(contract) {
   const createDate = new Date(contract.createdAt);
   const dueDate = parseDateStr(contract.dueDate);
@@ -85,11 +91,11 @@ function buildContractPrintHtml(contract) {
     const brandHtml = it.brand ? ' <span style="font-weight:400;color:#475569;">(' + esc(it.brand) + ')</span>' : '';
     itemsRows +=
       '<tr>' +
-        '<td class="item-idx" style="text-align:center;padding:5px 4px 8px 4px;border-right:1px solid #333;border-bottom:1px solid #333;font-size:17px;">' + (idx + 1) + '</td>' +
-        '<td class="item-formula" style="padding:5px 8px 8px 8px;border-right:1px solid #333;border-bottom:1px solid #333;font-size:20px;font-weight:700;">' + esc(it.formula) + brandHtml + '</td>' +
-        '<td class="item-qty" style="text-align:center;padding:2px 8px 6px 8px;border-right:1px solid #333;border-bottom:1px solid #333;font-size:27px;font-weight:700;white-space:nowrap;color:#000;">' + esc(it.bags) + '</td>' +
-        '<td class="item-price" style="text-align:right;padding:5px 8px 8px 8px;border-right:1px solid #333;border-bottom:1px solid #333;font-size:20px;font-weight:700;white-space:nowrap;">' + money(it.price) + '</td>' +
-        '<td class="item-sub" style="text-align:right;padding:5px 8px 8px 8px;border-bottom:1px solid #333;font-size:21px;font-weight:700;white-space:nowrap;">' + money(it.subtotal) + '</td>' +
+        '<td class="item-idx" style="text-align:center;padding:3px 4px 6px 4px;font-size:14.5px;">' + (idx + 1) + '</td>' +
+        '<td class="item-formula" style="padding:3px 8px 6px 8px;font-size:16.5px;font-weight:700;">' + esc(it.formula) + brandHtml + '</td>' +
+        '<td class="item-qty" style="text-align:center;padding:2px 6px 5px 6px;font-size:20px;font-weight:700;white-space:nowrap;color:#000;">' + esc(it.bags) + '</td>' +
+        '<td class="item-price" style="text-align:right;padding:3px 8px 6px 8px;font-size:16.5px;font-weight:700;white-space:nowrap;">' + money(it.price) + '</td>' +
+        '<td class="item-sub" style="text-align:right;padding:3px 8px 6px 8px;font-size:16.5px;font-weight:700;white-space:nowrap;">' + money(it.subtotal) + '</td>' +
       '</tr>';
   });
 
@@ -97,22 +103,22 @@ function buildContractPrintHtml(contract) {
   if (discount > 0 || interestAmt > 0) {
     extraRows +=
       '<tr>' +
-        '<td colspan="4" style="text-align:right;padding:3px 8px 6px 8px;border-right:1px solid #333;border-bottom:1px solid #333;font-size:15.5px;">รวมค่าปุ๋ย:</td>' +
-        '<td style="text-align:right;padding:3px 8px 6px 8px;border-bottom:1px solid #333;font-size:16px;white-space:nowrap;">฿ ' + money(subtotalAmt) + '</td>' +
+        '<td colspan="4" style="text-align:right;padding:3px 8px 6px 8px;font-size:15.5px;">รวมค่าปุ๋ย:</td>' +
+        '<td style="text-align:right;padding:3px 8px 6px 8px;font-size:16px;white-space:nowrap;">฿ ' + money(subtotalAmt) + '</td>' +
       '</tr>';
   }
   if (discount > 0) {
     extraRows +=
       '<tr>' +
-        '<td colspan="4" style="text-align:right;padding:3px 8px 6px 8px;border-right:1px solid #333;border-bottom:1px solid #333;font-size:15.5px;">หักส่วนลด:</td>' +
-        '<td style="text-align:right;padding:3px 8px 6px 8px;border-bottom:1px solid #333;font-size:16px;white-space:nowrap;">- ฿ ' + money(discount) + '</td>' +
+        '<td colspan="4" style="text-align:right;padding:3px 8px 6px 8px;font-size:15.5px;">หักส่วนลด:</td>' +
+        '<td style="text-align:right;padding:3px 8px 6px 8px;font-size:16px;white-space:nowrap;">- ฿ ' + money(discount) + '</td>' +
       '</tr>';
   }
   if (interestAmt > 0) {
     extraRows +=
       '<tr>' +
-        '<td colspan="4" style="text-align:right;padding:3px 8px 6px 8px;border-right:1px solid #333;border-bottom:1px solid #333;font-size:15.5px;">ดอกเบี้ยตามข้อตกลง:</td>' +
-        '<td style="text-align:right;padding:3px 8px 6px 8px;border-bottom:1px solid #333;font-size:16px;white-space:nowrap;">+ ฿ ' + money(interestAmt) + '</td>' +
+        '<td colspan="4" style="text-align:right;padding:3px 8px 6px 8px;font-size:15.5px;">ดอกเบี้ยตามข้อตกลง:</td>' +
+        '<td style="text-align:right;padding:3px 8px 6px 8px;font-size:16px;white-space:nowrap;">+ ฿ ' + money(interestAmt) + '</td>' +
       '</tr>';
   }
 
@@ -166,56 +172,64 @@ function buildContractPrintHtml(contract) {
   return (
     '<div class="font-sarabun-doc a4-contract-page" style="color:#111;background:#fff;">' +
 
-      '<!-- 1. หัวเอกสาร (กระชับ ไม่ใช้ underline, เว้นระยะสระบน-ล่างไม่ให้ชนกัน) -->' +
-      '<div style="flex-shrink:0;text-align:center;padding-bottom:6px;border-bottom:1.5px solid #333;margin-bottom:8px;">' +
-        '<div style="font-size:21px;font-weight:700;line-height:1.25;">' + esc(shop.name) + '</div>' +
-        (shopContact ? '<div style="font-size:13.5px;color:#334155;margin-top:2px;line-height:1.3;">' + esc(shopContact) + '</div>' : '') +
-        '<div style="font-size:18.5px;font-weight:700;margin-top:5px;line-height:1.3;">สัญญาซื้อขายเชื่อปุ๋ยและหนังสือรับสภาพหนี้</div>' +
-        '<div style="display:flex;justify-content:space-between;font-size:14px;margin-top:5px;font-weight:700;line-height:1.3;">' +
-          '<span>เลขที่สัญญา: <b style="font-size:15px;">' + esc(contract.contractNo) + '</b></span>' +
-          '<span>วันที่ทำสัญญา: <b>' + formatThaiDate(createDate) + '</b></span>' +
+      '<!-- 1. หัวเอกสารแบบ 2 ฝั่ง ซ้าย-ขวา (สะอาดตา ไม่รก) + ชื่อสัญญาตรงกลาง -->' +
+      '<div style="flex-shrink:0;display:flex;justify-content:space-between;align-items:flex-end;gap:14px;padding-bottom:7px;border-bottom:1px solid #64748b;margin-bottom:6px;">' +
+        '<div style="text-align:left;min-width:0;flex:1;">' +
+          '<div style="font-size:21px;font-weight:700;line-height:1.25;color:#0f172a;">' + esc(shop.name) + '</div>' +
+          (shopContact ? '<div style="font-size:13.5px;color:#475569;margin-top:2px;line-height:1.3;">' + esc(shopContact) + '</div>' : '') +
+        '</div>' +
+        '<div style="text-align:right;flex-shrink:0;font-size:14px;line-height:1.38;color:#334155;">' +
+          '<div>เลขที่สัญญา: <b style="font-size:15px;color:#000;">' + esc(contract.contractNo) + '</b></div>' +
+          '<div>วันที่ทำสัญญา: <b style="color:#000;">' + formatThaiDateWithTime(createDate) + '</b></div>' +
         '</div>' +
       '</div>' +
+      '<div style="flex-shrink:0;text-align:center;font-size:19.5px;font-weight:700;line-height:1.3;margin:1px 0 6px 0;color:#000;">สัญญาซื้อขายเชื่อปุ๋ยและหนังสือรับสภาพหนี้</div>' +
 
-      '<!-- 2. ย่อหน้าผู้ขาย-ผู้ซื้อ (กระชับ 14.5px line-height 1.38 สระไทยไม่ทับกัน) -->' +
-      '<div style="flex-shrink:0;margin-bottom:8px;font-size:14.5px;line-height:1.38;">' +
-        '<p style="margin:0 0 2px 0;text-indent:24px;">สัญญาฉบับนี้ทำขึ้นระหว่าง ' + sellerPartyHtml + (shopContact ? ' (' + esc(shopContact) + ')' : '') + ' ("ผู้ขาย") กับ ' +
-          '<b style="white-space:nowrap;">' + esc(contract.customer.name) + '</b> บัตรประชาชน <b style="white-space:nowrap;">' + esc(formatCid(contract.customer.citizenId)) + '</b> ' +
-          'โทร <b style="white-space:nowrap;">' + esc(contract.customer.phone || '-') + '</b> ที่อยู่ <b>' + esc(contract.customer.address || '-') + '</b> ("ผู้ซื้อ") ' +
-          'โดยผู้ซื้อตกลงซื้อปุ๋ย (ราคา<b>' + saleTypeLabel + '</b>) และได้รับมอบสินค้าครบถ้วนถูกต้องแล้ว ดังรายการต่อไปนี้:</p>' +
+      '<!-- 2. บล็อกข้อมูลคู่สัญญาแบบเป็นระเบียบ (ผู้ขาย / ผู้ซื้อ / ที่อยู่) อ่านง่าย ไม่ติดกันเป็นพืด -->' +
+      '<div style="flex-shrink:0;border:1px solid #cbd5e1;border-radius:4px;background:#f8fafc;padding:6px 11px 8px 11px;margin-bottom:6px;font-size:15px;line-height:1.38;">' +
+        '<div style="display:flex;justify-content:space-between;gap:12px;margin-bottom:2px;">' +
+          '<div style="min-width:0;flex:1;"><span style="color:#475569;">ผู้ขาย:</span> ' + sellerPartyHtml + '</div>' +
+          '<div style="flex-shrink:0;white-space:nowrap;"><span style="color:#475569;">ประเภท:</span> <b>ราคา' + saleTypeLabel + '</b></div>' +
+        '</div>' +
+        '<div style="display:flex;justify-content:space-between;gap:10px;margin-bottom:2px;">' +
+          '<div style="min-width:0;flex:1;"><span style="color:#475569;">ผู้ซื้อ:</span> <b>' + esc(contract.customer.name) + '</b></div>' +
+          '<div style="flex-shrink:0;white-space:nowrap;"><span style="color:#475569;">บัตรประชาชน:</span> <b>' + esc(formatCid(contract.customer.citizenId)) + '</b> &nbsp;<span style="color:#475569;">โทร:</span> <b>' + esc(contract.customer.phone || '-') + '</b></div>' +
+        '</div>' +
+        '<div><span style="color:#475569;">ที่อยู่ผู้ซื้อ:</span> ' + esc(contract.customer.address || '-') + '</div>' +
       '</div>' +
+      '<div style="flex-shrink:0;font-size:14.5px;line-height:1.35;margin-bottom:6px;color:#1e293b;">คู่สัญญาทั้งสองฝ่ายตกลงซื้อขายปุ๋ยและผู้ซื้อได้รับมอบสินค้าครบถ้วนถูกต้องแล้ว ดังรายการต่อไปนี้:</div>' +
 
-      '<!-- 3. ตารางรายการปุ๋ย (เด่นและใหญ่ที่สุด, Auto-Compact เมื่อ >= 5 รายการ) -->' +
-      '<table class="' + (isCompact ? 'compact-table' : '') + '" style="flex-shrink:0;width:100%;border-collapse:collapse;border:1.5px solid #333;table-layout:fixed;margin-bottom:8px;">' +
+      '<!-- 3. ตารางรายการปุ๋ย (สัดส่วนมาตรฐาน A4 เส้น 1px คมเท่ากันทั้งตาราง, Auto-Compact เมื่อ >= 5 รายการ) -->' +
+      '<table class="a4-table' + (isCompact ? ' compact-table' : '') + '" style="flex-shrink:0;margin-bottom:8px;">' +
         '<thead>' +
-          '<tr style="background:#f0f0f0;border-bottom:1.5px solid #333;">' +
-            '<th style="padding:4px 4px 7px 4px;border-right:1px solid #333;text-align:center;width:7%;font-size:15.5px;font-weight:700;white-space:nowrap;">ลำดับ</th>' +
-            '<th style="padding:4px 8px 7px 8px;border-right:1px solid #333;text-align:left;width:40%;font-size:15.5px;font-weight:700;white-space:nowrap;">รายการสูตรปุ๋ย / ยี่ห้อ</th>' +
-            '<th style="padding:4px 6px 7px 6px;border-right:1px solid #333;text-align:center;width:17%;font-size:15.5px;font-weight:700;white-space:nowrap;">จำนวน (กส.)</th>' +
-            '<th style="padding:4px 8px 7px 8px;border-right:1px solid #333;text-align:right;width:16%;font-size:15.5px;font-weight:700;white-space:nowrap;">ราคา/กส.</th>' +
-            '<th style="padding:4px 8px 7px 8px;text-align:right;width:20%;font-size:15.5px;font-weight:700;white-space:nowrap;">จำนวนเงิน (บาท)</th>' +
+          '<tr style="background:#f1f5f9;">' +
+            '<th style="padding:3px 4px 6px 4px;text-align:center;width:7%;font-size:14.5px;font-weight:700;white-space:nowrap;">ลำดับ</th>' +
+            '<th style="padding:3px 8px 6px 8px;text-align:left;width:41%;font-size:14.5px;font-weight:700;white-space:nowrap;">รายการสูตรปุ๋ย / ยี่ห้อ</th>' +
+            '<th style="padding:3px 6px 6px 6px;text-align:center;width:16%;font-size:14.5px;font-weight:700;white-space:nowrap;">จำนวน (กส.)</th>' +
+            '<th style="padding:3px 8px 6px 8px;text-align:right;width:16%;font-size:14.5px;font-weight:700;white-space:nowrap;">ราคา/กส.</th>' +
+            '<th style="padding:3px 8px 6px 8px;text-align:right;width:20%;font-size:14.5px;font-weight:700;white-space:nowrap;">จำนวนเงิน (บาท)</th>' +
           '</tr>' +
         '</thead>' +
         '<tbody>' +
           itemsRows +
           extraRows +
-          '<tr style="border-top:1.5px solid #333;background:#f0f0f0;font-weight:700;">' +
-            '<td colspan="2" class="total-label" style="text-align:center;padding:5px 8px 8px 8px;border-right:1px solid #333;font-size:17.5px;">รวมจำนวนกระสอบทั้งสิ้น</td>' +
-            '<td class="total-bags-val" style="text-align:center;padding:2px 6px 7px 6px;border-right:1px solid #333;font-size:27px;font-weight:700;white-space:nowrap;color:#000;">' + esc(contract.totalBags) + ' <span style="font-size:16px;">กส.</span></td>' +
-            '<td class="total-label" style="text-align:right;padding:5px 8px 8px 4px;border-right:1px solid #333;font-size:15.5px;white-space:nowrap;">ยอดรวมสุทธิ:</td>' +
-            '<td class="total-grand-val" style="text-align:right;padding:3px 8px 7px 8px;font-size:23px;font-weight:700;white-space:nowrap;">฿ ' + money(grandTotal) + '</td>' +
+          '<tr style="background:#f1f5f9;font-weight:700;">' +
+            '<td colspan="2" class="total-label" style="text-align:center;padding:4px 8px 6px 8px;font-size:15.5px;">รวมจำนวนกระสอบทั้งสิ้น</td>' +
+            '<td class="total-bags-val" style="text-align:center;padding:2px 6px 5px 6px;font-size:20px;font-weight:700;white-space:nowrap;color:#000;">' + esc(contract.totalBags) + ' <span style="font-size:14.5px;">กส.</span></td>' +
+            '<td class="total-label" style="text-align:right;padding:4px 8px 6px 4px;font-size:14.5px;white-space:nowrap;">ยอดรวมสุทธิ:</td>' +
+            '<td class="total-grand-val" style="text-align:right;padding:2px 8px 5px 8px;font-size:18.5px;font-weight:700;white-space:nowrap;">฿ ' + money(grandTotal) + '</td>' +
           '</tr>' +
-          '<tr style="border-top:1px solid #333;background:#fafafa;">' +
-            '<td colspan="5" class="total-baht-row" style="padding:3px 8px 6px 8px;text-align:center;font-weight:700;font-size:15.5px;">( ตัวอักษร: ' + thaiBahtText(grandTotal) + ' )</td>' +
+          '<tr style="background:#fafafa;">' +
+            '<td colspan="5" class="total-baht-row" style="padding:3px 8px 5px 8px;text-align:center;font-weight:700;font-size:14.5px;">( ตัวอักษร: ' + thaiBahtText(grandTotal) + ' )</td>' +
           '</tr>' +
         '</tbody>' +
       '</table>' +
 
       paymentSummaryHtml +
 
-      '<!-- 4. กล่องข้อตกลงและเงื่อนไข (กระชับ 13.5px line-height 1.36 สระไทยไม่ชนกัน เส้น 1px solid #888) -->' +
-      '<div style="flex-shrink:0;border:1px solid #888;padding:6px 11px 8px 11px;border-radius:4px;margin-bottom:8px;font-size:13.5px;line-height:1.36;background:#fafafa;">' +
-        '<div style="margin-bottom:3px;font-weight:700;font-size:14px;line-height:1.3;">ข้อตกลงและเงื่อนไขการรับสภาพหนี้:</div>' +
+      '<!-- 4. กล่องข้อตกลงและเงื่อนไข (14.5px line-height 1.38 อ่านชัด สระไทยไม่ชนกัน) -->' +
+      '<div style="flex-shrink:0;border:1px solid #94a3b8;padding:6px 11px 8px 11px;border-radius:4px;margin-bottom:8px;font-size:14.5px;line-height:1.38;background:#fafafa;">' +
+        '<div style="margin-bottom:3px;font-weight:700;font-size:15px;line-height:1.3;">ข้อตกลงและเงื่อนไขการรับสภาพหนี้:</div>' +
         '<p style="margin:0 0 3px 0;">1. ผู้ซื้อรับสภาพว่าเป็นหนี้ค่าปุ๋ยตามจำนวนเงินข้างต้นจริง และสัญญาว่าจะชำระคืนให้แก่ผู้ขายจนครบถ้วน <b>' + dueDisplay + '</b></p>' +
         '<p style="margin:0 0 3px 0;">2. ผู้ซื้อได้รับมอบปุ๋ยตามรายการข้างต้นครบถ้วนถูกต้องแล้ว หากผิดนัดไม่ชำระตามกำหนด ยินยอมให้ผู้ขายติดตามทวงถามและดำเนินคดีตามกฎหมายได้ทันที โดยผู้ซื้อรับผิดชอบค่าใช้จ่ายและค่าธรรมเนียมศาลทั้งหมด</p>' +
         '<p style="margin:0;' + (extraClauses ? 'margin-bottom:3px;' : '') + '">3. ผู้ซื้อยินยอมให้ผู้ขายเก็บรวบรวมและใช้ข้อมูลส่วนบุคคล ภาพถ่ายบัตรประชาชน และภาพถ่ายขณะรับมอบสินค้า เพื่อเป็นหลักฐานประกอบสัญญาและการติดตามชำระหนี้เท่านั้น (ตาม พ.ร.บ. คุ้มครองข้อมูลส่วนบุคคล)</p>' +
@@ -250,7 +264,8 @@ function buildReceiptPrintHtml(contract, payment) {
   const shop = contract.shop || shopSettings;
   const shopContact = formatShopContactLine(shop);
   const sellerDisplayName = (shop.sellerName && shop.sellerName.trim()) ? shop.sellerName.trim() : shop.name;
-  const payDate = payment.date ? parseDateStr(payment.date) : new Date(payment.createdAt || Date.now());
+  const payTimeDate = payment.createdAt ? new Date(payment.createdAt) : (payment.date ? parseDateStr(payment.date) : new Date());
+  const payDateDisplay = payment.createdAt ? formatThaiDateWithTime(payTimeDate) : formatThaiDate(payTimeDate);
   const grandTotal = getContractTotal(contract);
   const paidAmt = getPaidAmount(contract);
   const remainingAmt = getRemainingAmount(contract);
@@ -258,41 +273,43 @@ function buildReceiptPrintHtml(contract, payment) {
   const methodTxt = methodMap[payment.method] || payment.method || 'เงินสด';
 
   return (
-    '<div class="font-sarabun-doc" style="color:#111;font-size:16.5px;line-height:1.45;background:#fff;border:1.5px solid #333;padding:20px 24px;border-radius:4px;">' +
-      '<div style="text-align:center;padding-bottom:10px;border-bottom:1.5px solid #333;margin-bottom:12px;">' +
-        '<div style="font-size:23px;font-weight:700;line-height:1.2;">' + esc(shop.name) + '</div>' +
-        (shopContact ? '<div style="font-size:15px;color:#334155;margin-top:2px;">' + esc(shopContact) + '</div>' : '') +
-        '<div style="font-size:21px;font-weight:700;margin-top:6px;">ใบเสร็จรับเงิน / ใบสำคัญรับชำระหนี้</div>' +
-        '<div style="display:flex;justify-content:space-between;font-size:15.5px;margin-top:8px;font-weight:700;">' +
-          '<span>เลขที่ใบเสร็จ: <b style="font-size:16.5px;">' + esc(payment.receiptNo || '-') + '</b></span>' +
-          '<span>วันที่รับชำระ: <b>' + formatThaiDate(payDate) + '</b></span>' +
+    '<div class="font-sarabun-doc" style="color:#111;font-size:16.5px;line-height:1.45;background:#fff;border:1px solid #334155;padding:20px 24px;border-radius:4px;">' +
+      '<div style="display:flex;justify-content:space-between;align-items:flex-end;gap:14px;padding-bottom:8px;border-bottom:1px solid #64748b;margin-bottom:8px;">' +
+        '<div style="text-align:left;min-width:0;flex:1;">' +
+          '<div style="font-size:22px;font-weight:700;line-height:1.25;color:#0f172a;">' + esc(shop.name) + '</div>' +
+          (shopContact ? '<div style="font-size:14.5px;color:#475569;margin-top:2px;line-height:1.3;">' + esc(shopContact) + '</div>' : '') +
+        '</div>' +
+        '<div style="text-align:right;flex-shrink:0;font-size:15px;line-height:1.4;color:#334155;">' +
+          '<div>เลขที่ใบเสร็จ: <b style="font-size:16px;color:#000;">' + esc(payment.receiptNo || '-') + '</b></div>' +
+          '<div>วันที่รับชำระ: <b style="color:#000;">' + payDateDisplay + '</b></div>' +
         '</div>' +
       '</div>' +
+      '<div style="text-align:center;font-size:21px;font-weight:700;line-height:1.3;margin:2px 0 10px 0;color:#000;">ใบเสร็จรับเงิน / ใบสำคัญรับชำระหนี้</div>' +
       '<div style="margin-bottom:12px;font-size:16.5px;line-height:1.48;">' +
         '<p style="margin:0 0 4px 0;">ได้รับเงินจาก: <b style="white-space:nowrap;">' + esc(contract.customer.name) + '</b> &nbsp; เลขประจำตัวประชาชน: <b style="white-space:nowrap;">' + esc(formatCid(contract.customer.citizenId)) + '</b></p>' +
         '<p style="margin:0 0 4px 0;">ที่อยู่: ' + esc(contract.customer.address || '-') + ' &nbsp; โทรศัพท์: <span style="white-space:nowrap;">' + esc(contract.customer.phone || '-') + '</span></p>' +
-        '<p style="margin:0;">อ้างอิงสัญญาเลขที่: <b style="white-space:nowrap;">' + esc(contract.contractNo) + '</b> (ทำสัญญาเมื่อ ' + formatThaiDate(new Date(contract.createdAt)) + ')</p>' +
+        '<p style="margin:0;">อ้างอิงสัญญาเลขที่: <b style="white-space:nowrap;">' + esc(contract.contractNo) + '</b> (ทำสัญญาเมื่อ ' + formatThaiDateWithTime(new Date(contract.createdAt)) + ')</p>' +
       '</div>' +
-      '<table style="width:100%;border-collapse:collapse;border:1.5px solid #333;table-layout:fixed;margin-bottom:14px;">' +
+      '<table class="a4-table" style="margin-bottom:14px;">' +
         '<thead>' +
-          '<tr style="background:#f3f4f6;border-bottom:1.5px solid #333;">' +
-            '<th style="padding:5px 8px 8px 8px;border-right:1px solid #333;text-align:left;width:54%;font-size:16px;font-weight:700;white-space:nowrap;">รายการ</th>' +
-            '<th style="padding:5px 8px 8px 8px;border-right:1px solid #333;text-align:center;width:22%;font-size:16px;font-weight:700;white-space:nowrap;">ช่องทางชำระ</th>' +
+          '<tr style="background:#f1f5f9;">' +
+            '<th style="padding:5px 8px 8px 8px;text-align:left;width:54%;font-size:16px;font-weight:700;white-space:nowrap;">รายการ</th>' +
+            '<th style="padding:5px 8px 8px 8px;text-align:center;width:22%;font-size:16px;font-weight:700;white-space:nowrap;">ช่องทางชำระ</th>' +
             '<th style="padding:5px 8px 8px 8px;text-align:right;width:24%;font-size:16px;font-weight:700;white-space:nowrap;">จำนวนเงิน (บาท)</th>' +
           '</tr>' +
         '</thead>' +
         '<tbody>' +
           '<tr>' +
-            '<td style="padding:7px 8px 10px 8px;border-right:1px solid #333;border-bottom:1px solid #333;font-size:16.5px;">รับชำระหนี้ค่าปุ๋ยตามสัญญาเลขที่ <span style="white-space:nowrap;">' + esc(contract.contractNo) + '</span>' + (payment.note ? '<div style="font-size:15px;color:#475569;margin-top:2px;">หมายเหตุ: ' + esc(payment.note) + '</div>' : '') + '</td>' +
-            '<td style="padding:7px 8px 10px 8px;border-right:1px solid #333;border-bottom:1px solid #333;text-align:center;font-size:16.5px;white-space:nowrap;">' + esc(methodTxt) + '</td>' +
-            '<td style="padding:6px 8px 10px 8px;border-bottom:1px solid #333;text-align:right;font-weight:700;font-size:20px;white-space:nowrap;">฿ ' + money(payment.amount) + '</td>' +
+            '<td style="padding:7px 8px 10px 8px;font-size:16.5px;">รับชำระหนี้ค่าปุ๋ยตามสัญญาเลขที่ <span style="white-space:nowrap;">' + esc(contract.contractNo) + '</span>' + (payment.note ? '<div style="font-size:15px;color:#475569;margin-top:2px;">หมายเหตุ: ' + esc(payment.note) + '</div>' : '') + '</td>' +
+            '<td style="padding:7px 8px 10px 8px;text-align:center;font-size:16.5px;white-space:nowrap;">' + esc(methodTxt) + '</td>' +
+            '<td style="padding:6px 8px 10px 8px;text-align:right;font-weight:700;font-size:20px;white-space:nowrap;">฿ ' + money(payment.amount) + '</td>' +
           '</tr>' +
-          '<tr style="background:#f3f4f6;font-weight:700;">' +
+          '<tr style="background:#f1f5f9;font-weight:700;">' +
             '<td colspan="3" style="padding:5px 8px 8px 8px;text-align:center;font-size:16.5px;">( ตัวอักษร: ' + thaiBahtText(payment.amount) + ' )</td>' +
           '</tr>' +
         '</tbody>' +
       '</table>' +
-      '<div style="display:grid;grid-template-columns:repeat(3,1fr);gap:10px;border:1px solid #555;border-radius:4px;padding:8px 12px 10px 12px;margin-bottom:22px;font-size:15.5px;text-align:center;background:#fafafa;">' +
+      '<div style="display:grid;grid-template-columns:repeat(3,1fr);gap:10px;border:1px solid #94a3b8;border-radius:4px;padding:8px 12px 10px 12px;margin-bottom:22px;font-size:15.5px;text-align:center;background:#fafafa;">' +
         '<div><span style="display:block;color:#475569;font-size:14.5px;">ยอดสัญญาทั้งหมด</span><b style="font-size:18px;">฿ ' + money(grandTotal) + '</b></div>' +
         '<div><span style="display:block;color:#475569;font-size:14.5px;">ชำระสะสมรวม</span><b style="font-size:18px;">฿ ' + money(paidAmt) + '</b></div>' +
         '<div><span style="display:block;color:#475569;font-size:14.5px;">ยอดคงเหลือ</span><b style="font-size:18px;">' + (remainingAmt <= 0 ? 'ชำระครบแล้ว (฿0)' : '฿ ' + money(remainingAmt)) + '</b></div>' +
@@ -318,8 +335,8 @@ async function renderHtmlToPdf(html) {
   if (document.fonts && document.fonts.load) {
     try {
       await Promise.all([
-        document.fonts.load('400 16px THSarabunNew'),
-        document.fonts.load('700 16px THSarabunNew')
+        document.fonts.load('400 16px THSarabunNew', 'ก'),
+        document.fonts.load('700 16px THSarabunNew', 'ก')
       ]);
       await document.fonts.ready;
     } catch (e) {}
