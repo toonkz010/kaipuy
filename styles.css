@@ -165,19 +165,44 @@ input, select, textarea, button {
   display: block;
 }
 
+/* Crisp uniform 1px table borders (zero overlapping/double lines in html2canvas & print) */
+.a4-table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  table-layout: fixed;
+  border-top: 1px solid #334155;
+  border-left: 1px solid #334155;
+}
+.a4-table th,
+.a4-table td {
+  border-right: 1px solid #64748b;
+  border-bottom: 1px solid #64748b;
+}
+.a4-table th:last-child,
+.a4-table td:last-child {
+  border-right: 1px solid #334155;
+}
+.a4-table thead th {
+  border-bottom: 1px solid #334155;
+}
+.a4-table tbody tr:last-child td {
+  border-bottom: 1px solid #334155;
+}
+
 .compact-table th,
 .compact-table td {
-  padding: 2px 6px 5px 6px !important;
+  padding: 2px 6px 4px 6px !important;
 }
-.compact-table .item-idx { font-size: 14.5px !important; }
-.compact-table .item-formula { font-size: 16.5px !important; }
-.compact-table .item-qty { font-size: 21px !important; }
+.compact-table .item-idx { font-size: 13.5px !important; }
+.compact-table .item-formula { font-size: 15px !important; }
+.compact-table .item-qty { font-size: 17.5px !important; }
 .compact-table .item-price,
-.compact-table .item-sub { font-size: 16.5px !important; }
-.compact-table .total-label { font-size: 15.5px !important; }
-.compact-table .total-bags-val { font-size: 21px !important; }
-.compact-table .total-grand-val { font-size: 19px !important; }
-.compact-table .total-baht-row { font-size: 14.5px !important; padding: 2px 6px 5px 6px !important; }
+.compact-table .item-sub { font-size: 15px !important; }
+.compact-table .total-label { font-size: 14.5px !important; }
+.compact-table .total-bags-val { font-size: 17.5px !important; }
+.compact-table .total-grand-val { font-size: 17px !important; }
+.compact-table .total-baht-row { font-size: 13.5px !important; padding: 2px 6px 4px 6px !important; }
 
 /* Subtle scrollbar */
 ::-webkit-scrollbar {
